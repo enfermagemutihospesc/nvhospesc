@@ -30,7 +30,7 @@ function construirIndices() {
     SETOR[s.id] = s;
     s.grupos.forEach(g => g.leitos.forEach(l => {
       const b = { id: l.id, num: l.num, curto: l.curto, setorId: s.id, setorNome: s.nome, sigla: s.sigla,
-                  grupo: g.nome, nspDiario: !!g.nspDiario, longo: `${s.sigla} · ${g.nome} · ${l.curto}`,
+                  grupo: g.nome, nspDiario: !!(CFG.NSP_DIARIO || g.nspDiario), longo: `${s.sigla} · ${g.nome} · ${l.curto}`,
                   notifLeito: g.notif ? g.notif + pad2(l.num) : `${s.sigla} ${g.nome} ${l.curto}`.toUpperCase(),
                   notifSetor: s.notifSetor || s.nome };
       BEDS.push(b); BED[b.id] = b;
@@ -579,7 +579,7 @@ function renderPainel() {
     b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', on);
   });
   document.getElementById('t-painel').dataset.modo = modoPainel;
-  document.getElementById('lbl-mostrar').textContent = ccih ? 'Mostrar também os que já têm ronda neste dia' : 'Mostrar também os já visitados nesta semana';
+  document.getElementById('lbl-mostrar').textContent = ccih ? 'Mostrar também os que já têm ronda neste dia' : (CFG.NSP_DIARIO ? 'Mostrar também os já visitados neste dia' : 'Mostrar também os já visitados nesta semana');
 
   // Abas por setor (pendentes do modo atual)
   const tabs = [{ id: 'todos', sigla: 'Todos' }, ...CFG.SETORES];
@@ -600,12 +600,16 @@ function renderPainel() {
     chips.push(`<span class="rchip rchip-sutil">Dispositivos agora: SVD ${c.disp.SVD} · CVC ${c.disp.CVC} · VM/TOT ${c.disp.TOT} · TQT ${c.disp.TQT} · 🦠 isolamento ${c.isol}</span>`);
   } else {
     const sem = semanaDe(dataRef), pend = c.ocupados - c.visitados;
+    if (CFG.NSP_DIARIO) {
+      chips.push(`<span class="rchip ${pend === 0 && c.ocupados ? 'rchip-ok' : ''}">🛡 Busca ativa NSP de ${fmtD(dataRef).slice(0, 5)}: <b>${c.visitados}</b> de ${c.ocupados} pacientes · <b>${pend}</b> pendente${pend === 1 ? '' : 's'}</span>`);
+    } else {
     const diasVisita = new Set(VISITAS.filter(v => v.frequencia !== 'diária').map(v => v.data)).size;   // dias da rotina semanal
     const semanais = c.ocupados - c.diarios, semFeitos = c.visitados - c.diariosFeitos, pendSem = semanais - semFeitos;
     const porVisita = Math.ceil(semanais / (CFG.VISITAS_POR_SEMANA || 3));
     chips.push(`<span class="rchip ${pend === 0 && c.ocupados ? 'rchip-ok' : ''}">🛡 NSP semana ${fmtD(sem.ini).slice(0, 5)} a ${fmtD(sem.fim).slice(0, 5)}: <b>${semFeitos}</b> de ${semanais} pacientes · <b>${pendSem}</b> pendente${pendSem === 1 ? '' : 's'}</span>`);
     if (c.diarios) chips.push(`<span class="rchip ${c.diariosFeitos === c.diarios ? 'rchip-ok' : ''}">🚨 NSP diário (S. Vermelha/Estabilização) de ${fmtD(dataRef).slice(0, 5)}: <b>${c.diariosFeitos}</b> de ${c.diarios} · <b>${c.diarios - c.diariosFeitos}</b> pendente${c.diarios - c.diariosFeitos === 1 ? '' : 's'}</span>`);
     chips.push(`<span class="rchip rchip-sutil">🩺 ${diasVisita} de ${CFG.VISITAS_POR_SEMANA || 3} visitas na semana · meta ≈ ${porVisita} pacientes por visita · ${c.visitadosHoje} hoje</span>`);
+    }
   }
   if (_isAdmin() && c.bloqueados) chips.push(`<span class="rchip">🔒 ${c.bloqueados} bloqueados</span>`);
   if (CENSO && CENSO.importadoEm) chips.push(CENSO.alerta
@@ -627,14 +631,14 @@ function renderPainel() {
       }).map(lc => cardLeito(lc.id));
       if (!cards.length) return;
       const ocup = g.leitos.filter(lc => leito(lc.id).ocupado).length;
-      htmlSetor += `<div class="grupo-t">${esc(g.nome)}${g.nspDiario ? ' <span class="grupo-diario">NSP diário</span>' : ''} <span>${ocup}/${g.leitos.length} ocupados</span></div>
+      htmlSetor += `<div class="grupo-t">${esc(g.nome)}${g.nspDiario && !CFG.NSP_DIARIO ? ' <span class="grupo-diario">NSP diário</span>' : ''} <span>${ocup}/${g.leitos.length} ocupados</span></div>
         <div class="leitos-grid">${cards.join('')}</div>`;
     });
     if (htmlSetor) html += (setorAtivo === 'todos' ? `<div class="setor-t">${esc(s.nome)}</div>` : '') + htmlSetor;
   });
   const todosFeitos = c.ocupados && (ccih ? c.rondas : c.visitados) === c.ocupados;
   document.getElementById('painel-grid').innerHTML = html ||
-    `<div class="ind-vazio">${todosFeitos ? (ccih ? '✓ Todos os pacientes internados já têm a ronda CCIH deste dia.' : '✓ Todos os pacientes internados já foram visitados pelo NSP nesta semana.') : 'Nenhum leito para mostrar com os filtros atuais.'}</div>`;
+    `<div class="ind-vazio">${todosFeitos ? (ccih ? '✓ Todos os pacientes internados já têm a ronda CCIH deste dia.' : (CFG.NSP_DIARIO ? '✓ Todos os pacientes internados já têm a busca ativa NSP deste dia.' : '✓ Todos os pacientes internados já foram visitados pelo NSP nesta semana.')) : 'Nenhum leito para mostrar com os filtros atuais.'}</div>`;
 }
 
 function chipsDispositivos(disp) {
@@ -681,7 +685,7 @@ function cardLeito(id) {
     const atual = modoPainel === tipo;
     return `<span class="lb ${doc ? 'lb-ok' : 'lb-warn'}${atual ? '' : ' lb-sutil'}">${doc ? txtOk : txtPend}</span>`;
   };
-  badges.push(selo('nsp', v, `NSP ✓ ${v ? (b.nspDiario && v.data === hojeISO() ? 'hoje' : fmtD(v.data).slice(0, 5)) : ''}`, b.nspDiario ? 'NSP diário pendente' : 'NSP pendente'));
+  badges.push(selo('nsp', v, `NSP ✓ ${v ? (b.nspDiario && v.data === hojeISO() ? 'hoje' : fmtD(v.data).slice(0, 5)) : ''}`, b.nspDiario && !CFG.NSP_DIARIO ? 'NSP diário pendente' : 'NSP pendente'));
   badges.push(selo('ccih', r, `CCIH ✓ ${dataRef === hojeISO() ? 'hoje' : fmtD(dataRef).slice(0, 5)}`, 'CCIH pendente'));
   const pend = _notifsPendentes([v, r]);
   if (pend) badges.push(`<span class="lb lb-warn">⚠ ${pend} notif. ⏳</span>`);
@@ -977,11 +981,13 @@ function abrirFormulario(bedId, tipo) {
   const tela = document.getElementById('t-visita');
   tela.dataset.tipo = formTipo;
   document.getElementById('v-titulo').textContent = (ccih ? 'Ronda CCIH – ' : 'Busca ativa NSP – ') + BED[bedId].curto;
-  document.getElementById('v-sub').textContent = `${BED[bedId].setorNome} · ${BED[bedId].grupo} · ${fmtD(visitaData)}${ex ? (ccih ? ' · corrigindo a ronda do dia' : ' · corrigindo a visita da semana') : ''}`;
+  document.getElementById('v-sub').textContent = `${BED[bedId].setorNome} · ${BED[bedId].grupo} · ${fmtD(visitaData)}${ex ? (ccih || BED[bedId].nspDiario ? ' · corrigindo o registro do dia' : ' · corrigindo a visita da semana') : ''}`;
   document.getElementById('btn-salvar-visita').textContent = ccih ? '✓ Salvar ronda CCIH' : '✓ Salvar busca ativa';
   renderIdentVisita();
 
-  sf('v-enf', ex ? ex.enfermeiro : '');
+  // Registro novo herda tudo do último (ronda ou busca ativa) do paciente; o que mudou é só corrigir
+  const ult = ccih ? l.ultimaRonda : l.ultimaVisita;
+  sf('v-enf', ex ? ex.enfermeiro : ((ult && ult.enfermeiro) || ''));
   NOTIFS = JSON.parse(JSON.stringify((ex && ex.notif && ex.notif.itens) || []));
   renderNotifs();
   sf('v-obs', ex ? ex.obs : '');
@@ -994,9 +1000,10 @@ function abrirFormulario(bedId, tipo) {
     onMudaDisp(true);
   } else {
     setRadio('v-alergia', ex ? ex.alergia : l.alergia);
-    VIS.nsp = { ...((ex && ex.nsp) || {}) };
+    VIS.nsp = { ...((ex && ex.nsp) || (l.ultimaVisita && l.ultimaVisita.nsp) || {}) };
     renderIsolInfo();
     renderNSPItens();
+    renderSemAlteracoesNSP(ex, l);
   }
   atualizarScore();
   visitaSuja = false;
@@ -1023,6 +1030,15 @@ function renderSemAlteracoes(ex, l) {
   box.style.display = '';
   document.getElementById('v-sem-alt-txt').innerHTML =
     `Dados trazidos da <b>última ronda (${fmtD(ult.data)}${ult.porNome ? ', ' + esc(ult.porNome) : ''})</b>. Conferiu no leito e nada mudou? Salve com um toque.`;
+}
+
+function renderSemAlteracoesNSP(ex, l) {
+  const box = document.getElementById('v-sem-alt-nsp');
+  const ult = l.ultimaVisita;
+  if (ex || !ult || !ult.nsp || !ult.data || ult.data >= visitaData) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  document.getElementById('v-sem-alt-nsp-txt').innerHTML =
+    `Respostas trazidas da <b>última busca ativa (${fmtD(ult.data)}${ult.porNome ? ', ' + esc(ult.porNome) : ''})</b>. Conferiu no leito e nada mudou? Salve com um toque.`;
 }
 
 function renderIsolInfo() {
@@ -1072,6 +1088,7 @@ function renderNSPItens() {
 
 function onMudaContexto() {
   visitaSuja = true;
+  document.getElementById('v-sem-alt-nsp').style.display = 'none';
   renderNSPItens();
   atualizarScore();
 }
@@ -1117,6 +1134,7 @@ function aoClicarResposta(ev) {
   if (!item) return;
   ev.preventDefault();
   visitaSuja = true;
+  document.getElementById('v-sem-alt-nsp').style.display = 'none';
   const r = btn.dataset.r;
   item.querySelectorAll('.iras-radio-btn').forEach(x => { x.classList.remove('ativo'); x.setAttribute('aria-pressed', 'false'); });
   btn.classList.add('ativo'); btn.setAttribute('aria-pressed', 'true');
@@ -1276,7 +1294,7 @@ function _baseDoc(l, b) {
   };
 }
 
-async function salvarBuscaNSP() {
+async function salvarBuscaNSP(semAlteracoes) {
   const bedId = visitaBedId, l = leito(bedId), b = BED[bedId];
   if (!l.ocupado) { toast('Este leito não tem paciente.', true); return; }
   const visiveis = nspVisiveis(ctxVisita());
@@ -1294,9 +1312,10 @@ async function salvarBuscaNSP() {
 
   const id = visitaData + '_' + l.internacaoId;
   const doc = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b),
-                alergia, isolamento: l.isolamento || '', nsp, scores: { nsp: sc }, parcial: faltando.length > 0 };
+                alergia, isolamento: l.isolamento || '', nsp, scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial: faltando.length > 0 };
   const novoLeito = (!l.ultimaVisita || visitaData >= l.ultimaVisita.data)
-    ? { ...l, alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes } } : null;
+    ? { ...l, alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, enfermeiro: doc.enfermeiro || '',
+                                       por: usuarioEmail, porNome: perfil ? perfil.nome : '' } } : null;
   await _gravarRegistro(doc, novoLeito, 'busca ativa');
 }
 
@@ -1320,7 +1339,7 @@ async function salvarRonda(semAlteracoes) {
   const doc = { id, tipo: 'ccih', ..._baseDoc(l, b), isolamento, disp,
                 semAlteracoes: !!semAlteracoes, parcial: faltando.length > 0 };
   const novoLeito = (!l.ultimaRonda || visitaData >= l.ultimaRonda.data)
-    ? { ...l, isolamento, disp, ultimaRonda: { data: visitaData, por: usuarioEmail, porNome: perfil ? perfil.nome : '' } } : null;
+    ? { ...l, isolamento, disp, ultimaRonda: { data: visitaData, por: usuarioEmail, porNome: perfil ? perfil.nome : '', enfermeiro: doc.enfermeiro || '' } } : null;
   await _gravarRegistro(doc, novoLeito, 'ronda CCIH');
 }
 
@@ -1369,7 +1388,7 @@ function linhaPlanilha(v) {
   const L = { ..._colsIdent(v), semana: 'Semana de ' + fmtD(semanaDe(v.data).ini), frequencia: v.frequencia || 'semanal', alergia: v.alergia, isolamento_ccih: v.isolamento };
   CFG.NSP_ITENS.forEach(it => { L['nsp_' + it.id] = ({ C: 'Conforme', NC: 'Não conforme', NA: 'N/A' })[v.nsp && v.nsp[it.id]] || ''; });
   Object.assign(L, { nsp_conformes: nv(s.conformes), nsp_nao_conformes: nv(s.naoConformes), nsp_conformidade_pct: nv(s.pct) },
-    _colsNotif(v), { observacoes: v.obs || '', visita_parcial: v.parcial ? 'Sim' : 'Não', visitador: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm) });
+    _colsNotif(v), { observacoes: v.obs || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', visita_parcial: v.parcial ? 'Sim' : 'Não', visitador: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm) });
   return L;
 }
 
@@ -1584,6 +1603,14 @@ async function renderIndNSP(de, ate, setor, cont) {
   vis.forEach(v => { const w = semanaDe(v.data).ini; (semanas[w] = semanas[w] || new Set()).add(v.internacaoId); });
   const nSem = Object.keys(semanas).length;
   const mediaSem = nSem ? (Object.values(semanas).reduce((t, x) => t + x.size, 0) / nSem).toFixed(1).replace('.', ',') : '–';
+  // Rotina diária: cobertura = buscas ativas ÷ pacientes-dia (mesmo denominador da CCIH)
+  let cardRotina = cardInd('Semanas com busca ativa', nSem, `média de ${mediaSem} pacientes visitados por semana`);
+  if (CFG.NSP_DIARIO) {
+    const [ron, ocups, pdias] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate), Store.range('nsp_pacdia', 'data', de, ate)]);
+    const pd = _calcCCIH(ron, ocups, pdias, de, ate, setor, []).pacDia;
+    const nDia = new Set(vis.map(v => v.data + '|' + v.internacaoId)).size;
+    cardRotina = cardInd('Cobertura da busca ativa', pct(nDia, pd), `${nDia} de ${pd} pacientes-dia`, corPct(nDia, pd));
+  }
 
   let C = 0, NC = 0, vis100 = 0, visAval = 0;
   const porItem = {};
@@ -1614,10 +1641,10 @@ async function renderIndNSP(de, ate, setor, cont) {
   }).join('');
 
   cont.innerHTML = `
-    <p class="hint">Busca ativa NSP (semanal) · ${fmtD(de)} a ${fmtD(ate)}${setor !== 'todos' ? ' · ' + esc(SETOR[setor].nome) : ''}. IC 95% pelo método de Wilson.</p>
+    <p class="hint">Busca ativa NSP (${CFG.NSP_DIARIO ? 'diária' : 'semanal'}) · ${fmtD(de)} a ${fmtD(ate)}${setor !== 'todos' ? ' · ' + esc(SETOR[setor].nome) : ''}. IC 95% pelo método de Wilson.</p>
     <div class="ind-grid">
       ${cardInd('Buscas ativas NSP', n, `${pacientes} pacientes · ${dias} dia(s)`)}
-      ${cardInd('Semanas com busca ativa', nSem, `média de ${mediaSem} pacientes visitados por semana`)}
+      ${cardRotina}
       ${cardInd('Conformidade NSP (itens)', pct(C, C + NC), `${C}/${C + NC} · IC95% ${fmtIC(C, C + NC)}`, corPct(C, C + NC))}
       ${cardInd('Visitas 100% conformes', pct(vis100, visAval), `${vis100} de ${visAval} visitas`, corPct(vis100, visAval))}
       ${cardInd('Notificações (NSP)', nt.total, nt.total ? `${nt.enviadas} na planilha do NSP (${pct(nt.enviadas, nt.total)})` : 'nenhuma notificação', nt.total && nt.enviadas < nt.total ? 'laranja' : '')}
@@ -1644,39 +1671,57 @@ const DISP_CCIH = [
 ];
 
 // Pacientes-dia de cada dia:
-//  1) censo OFICIAL do NIR às 17h (pdia__<data>, gravado pelo Apps Script);
+//  1) censo OFICIAL do NIR às 17h (pdia__<data>, gravado pelo Apps Script), com a
+//     lista de pacientes (internações) presentes;
 //  2) sem censo das 17h naquele dia (dias anteriores à automação, ou falha):
 //     estimativa do app = pacientes vistos no painel + pacientes com ronda,
 //     cada paciente contado UMA vez e num só setor (o da ronda; sem ronda, o do painel).
-function _calcCCIH(rondas, ocups, pdias, de, ate, setorId) {
+// Dispositivos de cada paciente-dia:
+//  · com ronda no dia → o que a ronda registrou;
+//  · SEM ronda no dia → HERDA a última ronda do paciente (isolamento e dispositivos),
+//    como se fosse a ronda daquele dia. Sem nenhuma ronda anterior → sem informação.
+// Só contam dispositivos de pacientes que estão nos pacientes-dia daquele dia.
+// rondasAntes: rondas anteriores ao período (para herdar no começo dele).
+function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
   const fim = ate < hojeISO() ? ate : hojeISO();
+  const noSetor = s => setorId === 'todos' || s === setorId;
   const ocupDia = {}; ocups.forEach(o => { ocupDia[o.data] = o.pacientes || {}; });
   const pdiaDia = {}; (pdias || []).forEach(p => { pdiaDia[p.data] = p; });
   const rondaDia = {}; rondas.forEach(r => { (rondaDia[r.data] = rondaDia[r.data] || []).push(r); });
-  let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0, diasOficial = 0, diasEstimados = 0;
+  const ultima = {};
+  (rondasAntes || []).slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(r => { ultima[r.internacaoId] = r; });
+  let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0, diasOficial = 0, diasEstimados = 0, herdados = 0, semInfo = 0;
+  const regs = [];          // um registro por paciente-dia: ronda do dia ou herdada
   for (let d = de; d <= fim; d = addDias(d, 1)) {
     nDias++;
     const doDia = rondaDia[d] || [];
-    const rs = doDia.filter(r => setorId === 'todos' || r.setor === setorId);
-    nRondas += new Set(rs.map(r => r.internacaoId)).size;
+    const obs = {}; doDia.forEach(r => { obs[r.internacaoId] = r; });
     const pd = pdiaDia[d];
+    let presentes;
+    if (pd && pd.pacientes) presentes = pd.pacientes;
+    else {
+      presentes = {};
+      Object.entries(ocupDia[d] || {}).forEach(([id, st]) => { presentes[id] = st; });
+      doDia.forEach(r => { presentes[r.internacaoId] = r.setor; });      // a ronda define o setor do dia
+    }
+    const ids = Object.keys(presentes);
     if (pd) {
       diasOficial++;
       pacDia += setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
-      continue;
-    }
-    const setorPac = {};
-    Object.entries(ocupDia[d] || {}).forEach(([id, s]) => { setorPac[id] = s; });
-    doDia.forEach(r => { setorPac[r.internacaoId] = r.setor; });      // a ronda define o setor do dia
-    const ids = Object.keys(setorPac);
-    if (!ids.length) { diasSemReg++; continue; }
-    diasEstimados++;
-    pacDia += ids.filter(id => setorId === 'todos' || setorPac[id] === setorId).length;
+    } else if (!ids.length) { diasSemReg++; }
+    else { diasEstimados++; pacDia += ids.filter(id => noSetor(presentes[id])).length; }
+    ids.forEach(id => {
+      if (!noSetor(presentes[id])) return;
+      if (obs[id]) { regs.push(obs[id]); nRondas++; }
+      else if (ultima[id]) { regs.push({ ...ultima[id], data: d, herdado: true, herdadoDe: ultima[id].data }); herdados++; }
+      else semInfo++;
+    });
+    doDia.forEach(r => { ultima[r.internacaoId] = r; });
   }
-  const rs = rondas.filter(r => setorId === 'todos' || r.setor === setorId);
+  const rs = rondas.filter(r => noSetor(r.setor));
   const dev = {}; DISP_CCIH.forEach(x => { dev[x.k] = { dia: 0, dias: [] }; });
   const isol = {};
-  rs.forEach(r => {
+  regs.forEach(r => {
     const d = r.disp || {};
     DISP_CCIH.forEach(x => { if (x.tem(d)) { dev[x.k].dia++; const n = diasDesde(x.data(d), r.data); if (n) dev[x.k].dias.push(n); } });
     if (r.isolamento && r.isolamento !== 'Não') isol[r.isolamento] = (isol[r.isolamento] || 0) + 1;
@@ -1690,22 +1735,22 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId) {
   });
   const ck = {};
   Object.keys(ep).forEach(k => { const v = Object.values(ep[k]); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
-  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, dev, isol, ck, rs };
+  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, herdados, semInfo, dev, isol, ck, rs };
 }
 
 function fmtTaxa(x, n) { return n ? (100 * x / n).toFixed(1).replace('.', ',') + '%' : '–'; }
 
 async function renderIndCCIH(de, ate, setor, cont) {
-  const [rondas, ocups, pdias] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate),
-                                                    Store.range('nsp_pacdia', 'data', de, ate)]);
-  const R = _calcCCIH(rondas, ocups, pdias, de, ate, setor);
+  const [rondas, ocups, pdias, antes] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate),
+                                                    Store.range('nsp_pacdia', 'data', de, ate), Store.range('ccih_rondas', 'data', addDias(de, -60), addDias(de, -1))]);
+  const R = _calcCCIH(rondas, ocups, pdias, de, ate, setor, antes);
   R.rs.sort((a, b) => (a.data + a.bedId).localeCompare(b.data + b.bedId));
   IND = { tipo: 'ccih', docs: R.rs, de, ate, setor };
   if (!R.rs.length && !R.pacDia) { cont.innerHTML = `<div class="ind-vazio">Nenhuma ronda CCIH registrada entre ${fmtD(de)} e ${fmtD(ate)}.</div>`; return; }
 
   const cob = R.pacDia ? R.nRondas / R.pacDia : 0;
   const avisoCob = R.pacDia && cob < 0.95
-    ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Dias sem ronda deixam de contar dispositivos: as taxas abaixo estão <b>subestimadas</b> nessa proporção.</div>` : '';
+    ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Nos <b>${R.herdados}</b> paciente(s)-dia sem ronda, isolamento e dispositivos foram <b>herdados da última ronda</b> do paciente.${R.semInfo ? ` <b>${R.semInfo}</b> paciente(s)-dia sem nenhuma ronda anterior entraram sem dispositivo (taxa pode estar subestimada).` : ''}</div>` : '';
   const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem pacientes-dia (sem censo das 17h, ninguém abriu o painel nem fez ronda).</div>` : '';
   const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um num só setor)` : ''}.</p>`;
   const nt = _blocoNotifs(R.rs);
@@ -1718,7 +1763,7 @@ async function renderIndCCIH(de, ate, setor, cont) {
       <td${ck ? ` class="${corPct(ck.s, ck.n)}"` : ''}>${ck ? (ck.n ? `${pct(ck.s, ck.n)} (${ck.s}/${ck.n})` : '–') : ''}</td></tr>`;
   }).join('');
 
-  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, pdias, de, ate, s.id) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
+  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, pdias, de, ate, s.id, antes) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
   const isolTot = Object.values(R.isol).reduce((a, b) => a + b, 0);
 
   cont.innerHTML = `

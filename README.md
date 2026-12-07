@@ -93,14 +93,16 @@ O painel tem uma chave **🛡 Busca ativa NSP | 🧫 Ronda CCIH**. Cada modo mos
 
 | | Busca ativa NSP | Ronda CCIH |
 |---|---|---|
-| Frequência | 1 por paciente por semana (seg–dom), em 3 visitas (`VISITAS_POR_SEMANA`). **Sala Vermelha e Estabilização: diária** (`nspDiario: true` no grupo, em `config.js`) | Todos os pacientes, todos os dias (inclusive fim de semana) |
+| Frequência | **Todos os pacientes, todos os dias** (`NSP_DIARIO: true` no `config.js`). Com `false`, volta a 1×/semana em 3 visitas, e só os grupos `nspDiario` ficam diários | Todos os pacientes, todos os dias (inclusive fim de semana) |
 | Conteúdo | Alergia, itens de segurança (inclui sinalização de isolamento), notificações | Isolamento/precaução, SVD, CVC (check-list, curativo), AVP, O₂/VM e filtro, notificações |
-| Some da lista | Depois de visitado na semana (nos grupos `nspDiario`, só no dia) | Depois da ronda do dia |
+| Some da lista | Depois da busca ativa do dia | Depois da ronda do dia |
 | Planilha | Aba `BUSCA_ATIVA` | Aba `RONDA_CCIH` |
 
 - A ronda CCIH abre preenchida com a última ronda; se nada mudou, **"Sem alterações – salvar ronda"** grava em um toque.
 - O isolamento registrado na ronda CCIH aparece na busca ativa NSP, que confere a **sinalização** do isolamento.
-- **Pacientes-dia** = censo oficial do NIR às 17h (`pdia__`). Nos dias sem esse registro (antes de ligar o automático, ou se falhar), o app estima: pacientes vistos no painel (`ocup__`) + pacientes com ronda, cada um contado **uma vez e num só setor** (o da ronda; sem ronda, o do painel). A tela de indicadores mostra quantos dias de cada tipo entraram. Com as rondas, calcula **dispositivos-dia e taxa de utilização** (aba CCIH), com aviso quando a cobertura da ronda é menor que 95%.
+- **Pacientes-dia** = censo oficial do NIR às 17h (`pdia__`). Nos dias sem esse registro (antes de ligar o automático, ou se falhar), o app estima: pacientes vistos no painel (`ocup__`) + pacientes com ronda, cada um contado **uma vez e num só setor** (o da ronda; sem ronda, o do painel). A tela de indicadores mostra quantos dias de cada tipo entraram. Com as rondas, calcula **dispositivos-dia e taxa de utilização** (aba CCIH).
+- **Dia sem ronda:** cada paciente presente nos pacientes-dia **herda isolamento e dispositivos da última ronda dele** (até 60 dias antes do período). Paciente sem nenhuma ronda anterior entra sem dispositivo. A tela mostra quantos pacientes-dia foram herdados. O check-list de inserção usa só rondas de verdade. O censo das 17h guarda quem estava internado (`pacientes` em `pdia__`), para essa herança funcionar.
+- **Formulários herdam o último registro:** a busca ativa NSP e a ronda CCIH novas já abrem com as respostas, dispositivos e enfermeiro(a) do último registro do paciente, com o botão **"Sem alterações"** para salvar com um toque depois de conferir no leito. A cobertura da busca ativa NSP = buscas ativas ÷ pacientes-dia.
 
 ## Exportar notificações (administrador)
 

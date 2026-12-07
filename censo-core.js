@@ -130,6 +130,26 @@ var CensoCore = (function () {
     return { total: total, porSetor: porSetor, leitos: leitos };
   }
 
+  // Pacientes do censo → { internacaoId: setorId }, ligando cada um à internação do app
+  // (mesmo leito e mesmo nome/admissão, ou mesmo nome em outro leito). Quem ainda não
+  // está no app entra como "nc_<NOME>" (conta como paciente-dia, sem histórico de ronda).
+  function pacientesDoCenso(censoLeitos, leitosApp, beds) {
+    var A = leitosApp || {}, out = {}, usados = {};
+    var app = [];
+    beds.forEach(function (b) { var l = A[b.id]; if (l && l.ocupado && l.internacaoId) app.push({ bedId: b.id, nome: norm(l.pac), adm: l.adm, id: l.internacaoId }); });
+    var pendentes = [];
+    beds.forEach(function (b) {
+      var ce = censoLeitos[b.id]; if (!ce || !ce.presente) return;
+      var m = app.filter(function (p) { return p.bedId === b.id && !usados[p.id] && (p.nome === norm(ce.pac) || (ce.adm && p.adm === ce.adm)); })[0];
+      if (m) { usados[m.id] = 1; out[m.id] = b.setorId; } else pendentes.push({ b: b, ce: ce });
+    });
+    pendentes.forEach(function (x) {
+      var m = app.filter(function (p) { return !usados[p.id] && p.nome === norm(x.ce.pac); })[0];
+      if (m) { usados[m.id] = 1; out[m.id] = x.b.setorId; } else out['nc_' + norm(x.ce.pac).replace(/[^A-Z0-9]+/g, '_')] = x.b.setorId;
+    });
+    return out;
+  }
+
   // ── Plano de atualização do painel pelo censo (aplicado sem perguntar) ────
   // censoLeitos: resultado de parse().leitos · leitosApp: { bedId: doc do leito }
   // beds: leitosDoConfig() · o: { hoje, agora, por, uid(), nomeLeito(bedId), forcar }
@@ -259,6 +279,6 @@ var CensoCore = (function () {
   }
 
   return { norm: norm, leitosDoConfig: leitosDoConfig, dataDoCenso: dataDoCenso, o2DoCenso: o2DoCenso, bedIdDoCenso: bedIdDoCenso,
-           parse: parse, contar: contar, planejar: planejar, textoResumo: textoResumo };
+           parse: parse, contar: contar, pacientesDoCenso: pacientesDoCenso, planejar: planejar, textoResumo: textoResumo };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = CensoCore;

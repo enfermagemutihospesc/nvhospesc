@@ -18,7 +18,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261207b">
+<link rel="stylesheet" href="styles.css?v=20261207c">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -95,7 +95,7 @@
     </div>
 
     <div class="modo-toggle" id="modo-toggle" role="group" aria-label="Tipo de visita">
-      <button type="button" data-modo="nsp" aria-pressed="true"><b>🛡 Busca ativa NSP</b><small>1× por semana</small></button>
+      <button type="button" data-modo="nsp" aria-pressed="true"><b>🛡 Busca ativa NSP</b><small>todos os dias</small></button>
       <button type="button" data-modo="ccih" aria-pressed="false"><b>🧫 Ronda CCIH</b><small>todos os dias</small></button>
     </div>
 
@@ -147,6 +147,10 @@
     <div class="secao so-nsp">
       <div class="secao-t">🛡 Segurança do paciente (NSP)</div>
       <div class="secao-c">
+        <div class="sem-alt" id="v-sem-alt-nsp" style="display:none;">
+          <div id="v-sem-alt-nsp-txt"></div>
+          <button type="button" class="btn btn-ok" onclick="salvarBuscaNSP(true)">✓ Sem alterações – salvar busca ativa</button>
+        </div>
         <div class="linha-pergunta">
           <span class="sub-t">Alergia</span>
           <div class="rg">
@@ -442,8 +446,8 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261207b"></script>
-<script defer src="censo-core.js?v=20261207b"></script>
-<script defer src="app.js?v=20261207b"></script>
+<script defer src="config.js?v=20261207c"></script>
+<script defer src="censo-core.js?v=20261207c"></script>
+<script defer src="app.js?v=20261207c"></script>
 </body>
 </html>

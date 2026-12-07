@@ -277,8 +277,14 @@ function pacientesDiaAutomatico() {
     if (lido.status !== 'ok') throw new Error(lido.msg);
     const p = A.core.parse(lido.linhas, A.cfg.SETORES);
     const c = A.core.contar(p.leitos, A.beds);
+    const atuais = _fsLer(A, A.beds.map(function (b) { return 'leito__' + b.id; }));
+    const leitosApp = {};
+    A.beds.forEach(function (b) { if (atuais['leito__' + b.id]) leitosApp[b.id] = atuais['leito__' + b.id]; });
     const hora = Utilities.formatDate(new Date(), A.tz, 'HH:mm');
+    // pacientes: quem estava internado às 17h (por internação) – o app usa para herdar os
+    // dispositivos da última ronda de quem ficou sem ronda no dia
     const doc = { data: A.hoje, hora: hora, total: c.total, porSetor: c.porSetor, leitos: c.leitos,
+                  pacientes: A.core.pacientesDoCenso(p.leitos, leitosApp, A.beds),
                   fonte: 'Censo NIR' + (lido.nome ? ' – ' + lido.nome : ''), em: A.agora, por: A.email };
     const docs = {}; docs['pdia__' + A.hoje] = _comTipo(doc, 'pdia');
     _fsGravar(A, docs);
