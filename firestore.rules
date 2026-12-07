@@ -8,6 +8,7 @@ rules_version = '2';
 // O ID de cada documento leva o tipo como prefixo:
 //   usuario__<email>  leito__<id>  visita__<data>_<internação> (busca ativa NSP)
 //   ronda__<data>_<internação> (ronda CCIH)  ocup__<data> (pacientes do dia)
+//   pdia__<data> (pacientes-dia oficial, censo das 17h – gravado pelo Apps Script com o usuário robô)
 //   mov__<id>         config__censo
 // ════════════════════════════════════════════════════════════════════════════
 service cloud.firestore {

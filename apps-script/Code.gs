@@ -10,6 +10,14 @@
  *  - nsp_notificacao → grava cada notificação como UMA LINHA na planilha de respostas do
  *                      formulário "Notificação - Núcleo de Segurança do Paciente"
  *
+ * AUTOMÁTICO (gatilhos de horário, sem ninguém abrir o app):
+ *  - 06h censoAutomatico()        → lê o censo do NIR e atualiza o painel: admissões,
+ *                                   SAÍDAS, transferências, nomes corrigidos, bloqueios
+ *  - 17h pacientesDiaAutomatico() → conta os pacientes do censo do NIR (pacientes-dia
+ *                                   oficial, por setor) e grava no app e na aba PACIENTES_DIA
+ *  A regra é a mesma do app: o script baixa config.js e censo-core.js do GitHub Pages
+ *  (APP_URL). Para gravar no Firestore ele entra com uma conta "robô" do app.
+ *
  * IMPORTANTE: a conta que publicar este script precisa ter acesso de EDIÇÃO à
  * planilha de notificações (e às demais planilhas configuradas).
  *
@@ -23,6 +31,15 @@
  *     Executar como: Eu · Quem pode acessar: Qualquer pessoa.
  *  4. Copie a URL /exec e cole em APPS_SCRIPT_URL no config.js do app.
  *  Em Configurações do projeto (⚙️), deixe o fuso horário em America/Fortaleza.
+ *
+ * Como ligar o automático (06h e 17h):
+ *  a) No app, tela Usuários: crie o usuário robô (ex.: censo.automatico@hospesc.com.br,
+ *     perfil Membro, função NSP) e anote a senha provisória.
+ *  b) Aqui: ⚙️ Configurações do projeto → Propriedades do script → adicione
+ *     ROBO_EMAIL e ROBO_SENHA com esses dados.
+ *  c) Preencha APP_URL e CENSO_PLANILHA_ID abaixo.
+ *  d) Rode testarCensoSemGravar() (menu ▶ Executar) e confira o registro de execução.
+ *  e) Rode instalarGatilhos() UMA vez. Pronto.
  */
 
 const CFG = {
@@ -36,7 +53,14 @@ const CFG = {
   ABA_VISITAS: 'BUSCA_ATIVA',
   ABA_RONDAS: 'RONDA_CCIH',
   ABA_MOVIMENTOS: 'MOVIMENTOS',
-  EMAILS_PERMITIDOS: []      // vazio = qualquer usuário com login no Firebase deste sistema
+  EMAILS_PERMITIDOS: [],     // vazio = qualquer usuário com login no Firebase deste sistema
+
+  // ── Automático ──
+  APP_URL: '',               // endereço do app no GitHub Pages (ex.: https://nvhospesc.github.io/buscaativa/)
+  HORA_CENSO: 6,             // atualização do painel pelo censo (06h)
+  HORA_PACIENTES_DIA: 17,    // contagem oficial de pacientes-dia (17h)
+  ABA_PACIENTES_DIA: 'PACIENTES_DIA',
+  EMAIL_AVISO: ''            // e-mail que recebe aviso se o automático falhar ou travar (vazio = sem e-mail)
 };
 
 function doGet() {
@@ -180,6 +204,209 @@ function _lerCenso() {
   const ss = SpreadsheetApp.openById(CFG.CENSO_PLANILHA_ID);
   const aba = ss.getSheetByName(CFG.CENSO_ABA) || ss.getSheets()[0];
   return { status: 'ok', nome: ss.getName(), linhas: aba.getDataRange().getDisplayValues() };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// AUTOMÁTICO: censo às 06h e pacientes-dia às 17h
+// ════════════════════════════════════════════════════════════════════════════
+
+// Rode UMA vez (▶ Executar). Recria os dois gatilhos diários.
+function instalarGatilhos() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (['censoAutomatico', 'pacientesDiaAutomatico'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('censoAutomatico').timeBased().everyDays(1).atHour(CFG.HORA_CENSO).nearMinute(0).create();
+  ScriptApp.newTrigger('pacientesDiaAutomatico').timeBased().everyDays(1).atHour(CFG.HORA_PACIENTES_DIA).nearMinute(0).create();
+  Logger.log('Gatilhos criados: censo às ' + CFG.HORA_CENSO + 'h e pacientes-dia às ' + CFG.HORA_PACIENTES_DIA + 'h (' + Session.getScriptTimeZone() + ').');
+}
+
+// Mostra no registro o que o censo de agora faria, SEM gravar nada.
+function testarCensoSemGravar() { return censoAutomatico(true); }
+
+// 06h – atualiza o painel pelo censo do NIR
+function censoAutomatico(soSimular) {
+  const simular = soSimular === true;
+  let A = null;
+  try {
+    A = _auto();
+    const lido = _lerCenso();
+    if (lido.status !== 'ok') throw new Error(lido.msg);
+    const p = A.core.parse(lido.linhas, A.cfg.SETORES);
+    const atuais = _fsLer(A, A.beds.map(function (b) { return 'leito__' + b.id; }));
+    const leitosApp = {};
+    A.beds.forEach(function (b) { if (atuais['leito__' + b.id]) leitosApp[b.id] = atuais['leito__' + b.id]; });
+    const plano = A.core.planejar(p.leitos, leitosApp, A.beds, {
+      hoje: A.hoje, agora: A.agora, por: A.email, uid: _uid, nomeLeito: function (id) { return A.longo[id] || id; }
+    });
+    const resumo = A.core.textoResumo(plano.resumo);
+    Logger.log((simular ? '[SIMULAÇÃO] ' : '') + 'Censo: ' + resumo + (plano.alerta ? ' · TRAVADO: ' + plano.alerta : ''));
+    plano.movs.forEach(function (m) { Logger.log('  ' + m.tipo + ' ' + (A.longo[m.bedId] || m.bedId) + (m.de ? ' (de ' + (A.longo[m.de] || m.de) + ')' : '') + (m.pac ? ' – ' + m.pac : '')); });
+    if (simular) return plano;
+
+    const docs = {};
+    Object.keys(plano.docs).forEach(function (id) { docs['leito__' + id] = _comTipo(plano.docs[id], 'leito'); });
+    const movs = plano.movs.map(function (m) {
+      const id = A.hoje + '_' + _uid();
+      const reg = Object.assign({}, m, { por: A.email, porNome: 'Censo automático (NIR)', em: A.agora, _id: id });
+      docs['mov__' + id] = _comTipo(reg, 'mov');
+      return reg;
+    });
+    docs['config__censo'] = _comTipo({
+      fonte: 'Drive – automático ' + Utilities.formatDate(new Date(), A.tz, 'HH:mm') + (lido.nome ? ' – ' + lido.nome : ''),
+      importadoEm: A.agora, importadoPor: A.email, leitos: p.leitos, naoMapeados: p.naoMapeados,
+      resumo: resumo, alerta: plano.alerta || '', automatico: true
+    }, 'config');
+    _fsGravar(A, docs);
+    movs.forEach(function (m) {
+      try { _registrarMovimento(Object.assign({}, m, { leito: A.longo[m.bedId] || m.bedId }), A.email); } catch (e) { Logger.log('Planilha MOVIMENTOS: ' + e); }
+    });
+    if (plano.alerta) _avisar('Censo automático NÃO aplicado', plano.alerta + '\n\nConfira o censo do NIR. No app, um administrador pode aplicar pelo botão 📥.');
+    return plano;
+  } catch (e) {
+    Logger.log('ERRO censo automático: ' + (e && e.stack || e));
+    if (!simular) _avisar('Erro no censo automático', String(e && e.message || e));
+    throw e;
+  }
+}
+
+// 17h – pacientes-dia oficial (censo do NIR naquele horário)
+function pacientesDiaAutomatico() {
+  try {
+    const A = _auto();
+    const lido = _lerCenso();
+    if (lido.status !== 'ok') throw new Error(lido.msg);
+    const p = A.core.parse(lido.linhas, A.cfg.SETORES);
+    const c = A.core.contar(p.leitos, A.beds);
+    const hora = Utilities.formatDate(new Date(), A.tz, 'HH:mm');
+    const doc = { data: A.hoje, hora: hora, total: c.total, porSetor: c.porSetor, leitos: c.leitos,
+                  fonte: 'Censo NIR' + (lido.nome ? ' – ' + lido.nome : ''), em: A.agora, por: A.email };
+    const docs = {}; docs['pdia__' + A.hoje] = _comTipo(doc, 'pdia');
+    _fsGravar(A, docs);
+    Logger.log('Pacientes-dia ' + A.hoje + ' ' + hora + ': ' + c.total + ' ' + JSON.stringify(c.porSetor));
+    if (CFG.PLANILHA_DESTINO_ID) {
+      const linha = { data: A.hoje, hora: hora, total: c.total };
+      A.cfg.SETORES.forEach(function (s) { linha[s.sigla] = c.porSetor[s.id] || 0; });
+      _upsertVisita(Object.assign({ id: A.hoje }, linha), A.email, CFG.ABA_PACIENTES_DIA);
+    }
+    return c;
+  } catch (e) {
+    Logger.log('ERRO pacientes-dia: ' + (e && e.stack || e));
+    _avisar('Erro na contagem de pacientes-dia (17h)', String(e && e.message || e));
+    throw e;
+  }
+}
+
+// Contexto: config e regra do app (baixados do GitHub Pages), login do robô, datas
+function _auto() {
+  const tz = Session.getScriptTimeZone() || 'America/Fortaleza';
+  const cfgTxt = _baixarApp('config.js'), coreTxt = _baixarApp('censo-core.js');
+  const win = {};
+  (new Function('window', cfgTxt))(win);
+  const cfg = win.NSP_CONFIG;
+  if (!cfg || !cfg.SETORES) throw new Error('config.js do app não pôde ser lido.');
+  const core = (new Function(coreTxt + '\nreturn CensoCore;'))();
+  const props = PropertiesService.getScriptProperties();
+  const email = props.getProperty('ROBO_EMAIL'), senha = props.getProperty('ROBO_SENHA');
+  if (!email || !senha) throw new Error('Defina ROBO_EMAIL e ROBO_SENHA em Configurações do projeto → Propriedades do script.');
+  const apiKey = CFG.FIREBASE_API_KEY || (cfg.FIREBASE && cfg.FIREBASE.apiKey);
+  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + apiKey, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ email: email, password: senha, returnSecureToken: true })
+  });
+  if (r.getResponseCode() !== 200) throw new Error('Login do robô recusado pelo Firebase: ' + r.getContentText().slice(0, 300));
+  const longo = {};
+  cfg.SETORES.forEach(function (s) { s.grupos.forEach(function (g) { g.leitos.forEach(function (l) { longo[l.id] = s.sigla + ' · ' + g.nome + ' · ' + l.curto; }); }); });
+  return {
+    cfg: cfg, core: core, beds: core.leitosDoConfig(cfg.SETORES), longo: longo, tz: tz,
+    token: JSON.parse(r.getContentText()).idToken, email: email.toLowerCase(),
+    base: 'projects/' + cfg.FIREBASE.projectId + '/databases/(default)/documents',
+    colecao: cfg.COLECAO || 'busca_ativa_nsp',
+    hoje: Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), agora: new Date().toISOString()
+  };
+}
+
+// Baixa um arquivo do app; se falhar, usa a última cópia boa (guardada em partes)
+function _baixarApp(nome) {
+  const props = PropertiesService.getScriptProperties();
+  const chave = 'app_' + nome.replace(/\W/g, '_');
+  try {
+    if (!CFG.APP_URL) throw new Error('APP_URL vazio');
+    const url = CFG.APP_URL.replace(/\/?$/, '/') + nome + '?t=' + Date.now();
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('HTTP ' + r.getResponseCode() + ' em ' + url);
+    const txt = r.getContentText('UTF-8');
+    const partes = Math.ceil(txt.length / 8000), obj = {};
+    obj[chave + '_n'] = String(partes);
+    for (var i = 0; i < partes; i++) obj[chave + '_' + i] = txt.slice(i * 8000, (i + 1) * 8000);
+    props.setProperties(obj);
+    return txt;
+  } catch (e) {
+    const n = +props.getProperty(chave + '_n');
+    if (!n) throw new Error('Não consegui baixar ' + nome + ' do app (' + e.message + '). Confira APP_URL.');
+    Logger.log('Aviso: usando cópia guardada de ' + nome + ' (' + e.message + ')');
+    var txt2 = ''; for (var j = 0; j < n; j++) txt2 += props.getProperty(chave + '_' + j) || '';
+    return txt2;
+  }
+}
+
+// ── Firestore (REST, com o login do robô: valem as regras do firestore.rules) ──
+function _fsUrl(A, sufixo) { return 'https://firestore.googleapis.com/v1/' + A.base + sufixo; }
+function _fsNome(A, id) { return A.base + '/' + A.colecao + '/' + id; }
+
+function _fsLer(A, ids) {
+  const r = UrlFetchApp.fetch(_fsUrl(A, ':batchGet'), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + A.token },
+    payload: JSON.stringify({ documents: ids.map(function (id) { return _fsNome(A, id); }) })
+  });
+  if (r.getResponseCode() !== 200) throw new Error('Firestore (leitura): ' + r.getContentText().slice(0, 300));
+  const out = {};
+  JSON.parse(r.getContentText()).forEach(function (x) {
+    if (x.found) out[x.found.name.split('/').pop()] = _deFsCampos(x.found.fields || {});
+  });
+  return out;
+}
+
+function _fsGravar(A, docs) {
+  const ids = Object.keys(docs);
+  for (var i = 0; i < ids.length; i += 400) {
+    const writes = ids.slice(i, i + 400).map(function (id) { return { update: { name: _fsNome(A, id), fields: _fsCampos(docs[id]) } }; });
+    const r = UrlFetchApp.fetch(_fsUrl(A, ':commit'), {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + A.token }, payload: JSON.stringify({ writes: writes })
+    });
+    if (r.getResponseCode() !== 200) throw new Error('Firestore (gravação): ' + r.getContentText().slice(0, 300));
+  }
+}
+
+function _comTipo(o, tipo) { const d = JSON.parse(JSON.stringify(o)); d._tipo = tipo; return d; }
+function _fsVal(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (typeof v === 'string') return { stringValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(_fsVal) } };
+  if (typeof v === 'object') return { mapValue: { fields: _fsCampos(v) } };
+  return { stringValue: String(v) };
+}
+function _fsCampos(o) { const f = {}; Object.keys(o).forEach(function (k) { if (o[k] !== undefined) f[k] = _fsVal(o[k]); }); return f; }
+function _deFs(v) {
+  if ('nullValue' in v) return null;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('stringValue' in v) return v.stringValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(_deFs);
+  if ('mapValue' in v) return _deFsCampos(v.mapValue.fields || {});
+  return null;
+}
+function _deFsCampos(f) { const o = {}; Object.keys(f).forEach(function (k) { o[k] = _deFs(f[k]); }); return o; }
+
+function _uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function _avisar(assunto, texto) {
+  if (!CFG.EMAIL_AVISO) return;
+  try { MailApp.sendEmail(CFG.EMAIL_AVISO, '[Busca Ativa NSP] ' + assunto, texto); } catch (e) { Logger.log('E-mail: ' + e); }
 }
 
 // ── utilitários ───────────────────────────────────────────────────────────────

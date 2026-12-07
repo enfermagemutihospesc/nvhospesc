@@ -153,6 +153,7 @@ textarea{width:100%;resize:vertical;min-height:80px;line-height:1.6;padding:8px 
 .rchip{font-size:.74rem;background:var(--azul-xl);color:var(--azul);border:1px solid var(--azul-cl);border-radius:16px;padding:4px 10px;white-space:nowrap}
 .rchip-ok{background:var(--verde-cl);color:var(--verde);border-color:#a8dcc0}
 .rchip-sutil{background:var(--cinza);color:var(--muted);border-color:var(--borda)}
+.rchip-alerta{background:#fde8e8;color:#8b1a1a;border-color:#f5b7b1;font-weight:700}
 .setor-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--borda);padding-bottom:8px}
 .setor-tab{background:white;border:1px solid var(--borda);color:var(--muted);padding:6px 13px;border-radius:18px;font-size:.78rem;font-weight:600;cursor:pointer;font-family:var(--fonte)}
 .setor-tab.ativa{background:var(--grad-azul);color:white;border-color:transparent;box-shadow:0 2px 8px rgba(10,61,107,.25)}

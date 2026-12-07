@@ -107,7 +107,7 @@ function msgErro(e) {
 // indica 'ok' ou 'pendente'.
 const TIPOS = {
   usuarios_nsp: 'usuario', nsp_leitos: 'leito', nsp_visitas: 'visita',
-  nsp_movimentos: 'mov', nsp_config: 'config', ccih_rondas: 'ronda', nsp_ocupacao: 'ocup'
+  nsp_movimentos: 'mov', nsp_config: 'config', ccih_rondas: 'ronda', nsp_ocupacao: 'ocup', nsp_pacdia: 'pdia'
 };
 function _docId(col, id) { return TIPOS[col] + '__' + id; }
 function _ref(col, id) { return db.collection(CFG.COLECAO).doc(_docId(col, id)); }
@@ -608,7 +608,9 @@ function renderPainel() {
     chips.push(`<span class="rchip rchip-sutil">🩺 ${diasVisita} de ${CFG.VISITAS_POR_SEMANA || 3} visitas na semana · meta ≈ ${porVisita} pacientes por visita · ${c.visitadosHoje} hoje</span>`);
   }
   if (_isAdmin() && c.bloqueados) chips.push(`<span class="rchip">🔒 ${c.bloqueados} bloqueados</span>`);
-  if (CENSO && CENSO.importadoEm) chips.push(`<span class="rchip rchip-sutil">📥 Censo de ${fmtDH(CENSO.importadoEm)}</span>`);
+  if (CENSO && CENSO.importadoEm) chips.push(CENSO.alerta
+    ? `<span class="rchip rchip-alerta" title="${esc(CENSO.alerta)}">⚠ Censo de ${fmtDH(CENSO.importadoEm)} não aplicado – veja 📥</span>`
+    : `<span class="rchip rchip-sutil">📥 Censo de ${fmtDH(CENSO.importadoEm)}${CENSO.automatico ? ' (automático)' : ''}</span>`);
   document.getElementById('resumo-chips').innerHTML = chips.join('');
 
   // Grade
@@ -1390,19 +1392,21 @@ function linhaRonda(v) {
 // ════════════════════════════════════════════════════════════════════════════
 // CENSO DO NIR (arquivo .xlsx ou planilha do Drive via Apps Script)
 // ════════════════════════════════════════════════════════════════════════════
-let censoLido = null, censoAcoes = [];
+let censoLido = null;
 
 function abrirImportarCenso() {
   const drive = CFG.APPS_SCRIPT_URL && !modoLocal;
   document.getElementById('censo-corpo').innerHTML = `
-    <p>Os leitos vagos no app são admitidos com <b>nome, data de admissão, procedência, HD e suporte de O₂</b> do censo. Idade, sexo, CNS, CPF e demais dados não são importados.</p>
+    <p>O censo do NIR é aplicado <b>sozinho</b> todo dia às <b>06h</b> (Apps Script). Use esta tela só para atualizar fora desse horário.</p>
+    <p class="hint">O painel fica igual ao censo: admite quem chegou, dá <b>saída</b> a quem não está mais no censo e <b>transfere</b> quem mudou de leito (mantendo a ronda e a busca ativa já feitas). Só são trazidos nome, admissão, procedência, HD e suporte de O₂.</p>
     <div class="censo-opcoes">
       <label class="btn btn-pri censo-arquivo-btn">📄 Escolher arquivo do censo (.xlsx)
         <input type="file" id="censo-arquivo" accept=".xlsx,.xls,.ods" onchange="lerCensoArquivo(this.files[0])" hidden>
       </label>
       ${drive ? `<button class="btn btn-ok" onclick="lerCensoDrive()">☁ Importar direto do Drive</button>` : `<span class="hint">Importação direta do Drive: disponível depois de configurar o Apps Script.</span>`}
     </div>
-    ${CENSO && CENSO.importadoEm ? `<p class="hint">Último censo importado: ${fmtDH(CENSO.importadoEm)} (${esc(CENSO.fonte || '')}).</p>` : ''}`;
+    ${CENSO && CENSO.importadoEm ? `<p class="hint">Último censo aplicado: ${fmtDH(CENSO.importadoEm)} (${esc(CENSO.fonte || '')})${CENSO.resumo ? ' – ' + esc(CENSO.resumo) : ''}.</p>` : ''}
+    ${CENSO && CENSO.alerta ? `<div class="aviso-ind">⚠ Esse censo <b>não foi aplicado</b>: ${esc(CENSO.alerta)}</div>` : ''}`;
   abrirModal('modal-censo');
 }
 
@@ -1441,212 +1445,64 @@ async function lerCensoDrive() {
   finally { hideLoading(); }
 }
 
-function dataDoCenso(v) {
-  if (v === null || v === undefined || v === '') return '';
-  let iso = '';
-  if (typeof v === 'number') {
-    if (v < 30000 || v > 80000) return '';
-    const d = new Date(Math.round((v - 25569) * 86400000));
-    iso = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
-  } else if (v instanceof Date) {
-    iso = isoDeData(v);
-  } else {
-    const s = String(v).trim();
-    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-    if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; iso = `${y}-${pad2(m[2])}-${pad2(m[1])}`; }
-    else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) iso = `${m[1]}-${m[2]}-${m[3]}`;
-  }
-  const ano = +iso.slice(0, 4);
-  return ano >= 2000 && ano <= 2100 ? iso : '';
-}
-
-function o2DoCenso(v) {
-  const s = normTxt(v);
-  if (!s) return '';
-  if (s.startsWith('IOT') || s.startsWith('TOT')) return 'TOT';
-  if (s.startsWith('TQT')) return 'TQT';
-  for (const k of ['MNR', 'CN', 'MV', 'AA']) if (s === k || s.startsWith(k + ' ') || s.startsWith(k + '/')) return k;
-  return '';
-}
-
-// Rótulo da seção (coluna B do censo) + número do leito → id do leito no app,
-// usando o campo "censo" de cada grupo do config.js
-function bedIdDoCenso(secao, num) {
-  const s = normTxt(secao);
-  if (!s) return null;
-  // Chave mais específica que aparece no rótulo (ex.: "SUTURA (ISO)" vence "SUTURA");
-  // entre grupos com a mesma chave (várias "ENFERMARIA"), vale o que contém o leito.
-  const grupos = [];
-  CFG.SETORES.forEach(st => st.grupos.forEach(g => { const k = normTxt(g.censo); if (k && s.includes(k)) grupos.push({ k, g }); }));
-  if (!grupos.length) return null;
-  const maior = Math.max(...grupos.map(x => x.k.length));
-  for (const { k, g } of grupos) {
-    if (k.length !== maior) continue;
-    const l = g.leitos.find(x => x.num === num);
-    if (l) return l.id;
-  }
-  return null;
-}
-
+// A leitura do censo e a regra de atualização do painel ficam em censo-core.js,
+// o mesmo arquivo que o Apps Script usa na importação automática das 06h.
 function parseCenso(linhas, fonte) {
-  if (!Array.isArray(linhas) || !linhas.length) throw new Error('A aba do censo está vazia.');
-  let h = -1;
-  for (let i = 0; i < Math.min(linhas.length, 40); i++) {
-    const r = (linhas[i] || []).map(normTxt);
-    if (r.includes('LEITO') && r.some(c => c.startsWith('SITUACAO'))) { h = i; break; }
-  }
-  if (h < 0) throw new Error('Não encontrei o cabeçalho "LEITO / SITUAÇÃO" na aba CENSO.');
-  const H = linhas[h].map(normTxt);
-  const col = f => H.findIndex(f);
-  const cLeito = col(x => x === 'LEITO'), cSit = col(x => x.startsWith('SITUACAO')), cNome = col(x => x.includes('NOME')),
-        cDiag = col(x => x.startsWith('DIAGNOSTICO')), cOrig = col(x => x.startsWith('ORIGEM')),
-        cO2 = col(x => x.includes('RESPIRATORIA ATUAL')), cAdm = col(x => x.startsWith('DATA ADMISS'));
-  const cSec = cLeito - 1;
-  const leitos = {}, naoMapeados = [];
-  let secao = '';
-  const txt = (r, c) => (c >= 0 && r[c] !== null && r[c] !== undefined) ? String(r[c]).trim() : '';
-  for (let i = h + 1; i < linhas.length; i++) {
-    const r = linhas[i] || [];
-    if (r.some(c => normTxt(c).includes('TABELA DO CENSO'))) break;
-    if (cSec >= 0 && txt(r, cSec)) secao = txt(r, cSec);
-    const lv = txt(r, cLeito);
-    const num = parseInt(lv, 10);
-    if (!lv || isNaN(num)) continue;
-    const bedId = bedIdDoCenso(secao, num);
-    if (!bedId) { if (!normTxt(secao).startsWith('UTI')) naoMapeados.push(`${secao.trim()} ${lv}`); continue; }
-    const sit = normTxt(txt(r, cSit));
-    const nome = txt(r, cNome);
-    const bloqueado = sit.startsWith('BLOQUEAD');
-    const presente = !!nome && /[A-Za-zÀ-ú]{2}/.test(nome) &&
-      !['LIVRE', 'BLOQUEAD', 'EM REGULACAO', 'ALTA', 'OBITO'].some(x => sit.startsWith(x));
-    // O NIR às vezes anota o isolamento junto ao nome (ex.: "FULANA ISO-CONTATO")
-    let pac = presente ? nome.toUpperCase().replace(/\s+/g, ' ') : '', isolamento = '';
-    const mi = pac.match(/\s*[-–(]*\s*ISO(?:LAMENTO)?\s*[-–:]?\s*(CONTATO|RESPIRAT\S*|GOT[IÍ]CULA\S*|AEROSS\S*|VIGIL\S*)\)?\s*$/);
-    if (mi) { pac = pac.slice(0, mi.index).trim(); isolamento = /^VIGIL/.test(mi[1]) ? 'Vigilância' : /^CONTATO/.test(mi[1]) ? 'Contato' : 'Respiratório'; }
-    leitos[bedId] = {
-      situacao: txt(r, cSit), presente, bloqueado, motivo: bloqueado ? nome.toUpperCase() : '',
-      pac, isolamento,
-      adm: presente ? dataDoCenso(cAdm >= 0 ? r[cAdm] : '') : '',
-      procedencia: presente ? txt(r, cOrig).toUpperCase() : '',
-      hd: presente ? txt(r, cDiag).toUpperCase() : '',
-      o2: presente ? o2DoCenso(txt(r, cO2)) : '', o2Censo: presente ? txt(r, cO2) : ''
-    };
-  }
-  if (!Object.keys(leitos).length) throw new Error('Nenhum leito do PS/CM foi reconhecido no censo.');
-  return { fonte, importadoEm: agoraISO(), importadoPor: usuarioEmail, leitos, naoMapeados: [...new Set(naoMapeados)] };
+  const r = CensoCore.parse(linhas, CFG.SETORES);
+  return { fonte, importadoEm: agoraISO(), importadoPor: usuarioEmail, leitos: r.leitos, naoMapeados: r.naoMapeados };
 }
 
-function _mesmoNome(a, b) { return normTxt(a) === normTxt(b); }
-
-async function processarCenso(c) {
+// Aplica o censo direto no painel: admissões, saídas, transferências, nomes
+// corrigidos e bloqueios, sem lista para marcar. Mostra o que foi feito.
+async function processarCenso(c, forcar) {
   censoLido = c;
-  try { await Store.set('nsp_config', 'censo', c); CENSO = c; } catch (e) { console.warn('snapshot censo:', e); }
-  censoAcoes = [];
-  BEDS.forEach(b => {
-    const ce = c.leitos[b.id], l = leito(b.id);
-    if (!ce) return;
-    if (ce.presente) {
-      if (!l.ocupado) censoAcoes.push({ tipo: 'admitir', bedId: b.id, ce, marcado: true, obs: l.bloqueado ? 'leito estava bloqueado no app' : '' });
-      else if (!_mesmoNome(l.pac, ce.pac)) censoAcoes.push({ tipo: 'substituir', bedId: b.id, ce, atual: l.pac, marcado: false });
-    } else {
-      if (l.ocupado) censoAcoes.push({ tipo: 'saida', bedId: b.id, ce, atual: l.pac, marcado: false });
-      if (ce.bloqueado && !l.bloqueado) censoAcoes.push({ tipo: 'bloquear', bedId: b.id, ce, marcado: !l.ocupado });
-      if (!ce.bloqueado && l.bloqueado && !l.ocupado) censoAcoes.push({ tipo: 'liberar', bedId: b.id, ce, marcado: true });
+  showLoading('Atualizando o painel pelo censo...');
+  let plano = null; const falhas = [];
+  try {
+    const atuais = modoLocal || navigator.onLine ? await Store.list('nsp_leitos') : LEITOS;
+    LEITOS = atuais || {};
+    plano = CensoCore.planejar(c.leitos, LEITOS, BEDS, { hoje: hojeISO(), agora: agoraISO(), por: usuarioEmail, uid, forcar: !!forcar,
+                                                         nomeLeito: id => BED[id] ? BED[id].longo : id });
+    if (!plano.alerta) {
+      for (const bedId of Object.keys(plano.docs)) {
+        try { await Store.set('nsp_leitos', bedId, plano.docs[bedId]); LEITOS[bedId] = plano.docs[bedId]; }
+        catch (e) { falhas.push((BED[bedId] ? BED[bedId].longo : bedId) + ': ' + msgErro(e)); }
+      }
+      plano.movs.forEach(m => registrarMovimento(m));
     }
-  });
-  renderPreviaCenso();
+    const snap = { ...c, resumo: CensoCore.textoResumo(plano.resumo), alerta: plano.alerta || '', automatico: false };
+    try { await Store.set('nsp_config', 'censo', snap); CENSO = snap; } catch (e) { console.warn('snapshot censo:', e); }
+  } catch (e) { console.error(e); toast('Erro ao aplicar o censo: ' + msgErro(e), true); hideLoading(); return; }
+  hideLoading();
+  renderResultadoCenso(plano, falhas);
+  if (!plano.alerta) { registrarOcupacao(); carregarPainel(); }
 }
 
-function renderPreviaCenso() {
-  const c = censoLido;
-  const vals = Object.values(c.leitos);
-  const resumo = `<div class="censo-resumo">
+function renderResultadoCenso(plano, falhas) {
+  const c = censoLido, vals = Object.values(c.leitos);
+  const nomeMov = { saida: '⬅ Saída', transferencia: '↔ Transferência', admissao: '➕ Admissão', bloquear: '🔒 Bloqueio', liberar: '🔓 Liberação' };
+  const linhaMov = m => `<div class="censo-acao"><span class="censo-leito">${esc(nomeMov[m.tipo] || m.tipo)}</span><span class="censo-txt">
+      ${esc(BED[m.bedId] ? BED[m.bedId].longo : m.bedId)}${m.de ? ' <small>(veio de ' + esc(BED[m.de] ? BED[m.de].longo : m.de) + ')</small>' : ''}
+      ${m.pac ? ' · <b>' + esc(m.pac) + '</b>' : ''}${m.motivo ? ' · ' + esc(m.motivo) : ''}</span></div>`;
+  let corpo = `<div class="censo-resumo">
     <span class="rchip"><b>${vals.length}</b> leitos reconhecidos</span>
     <span class="rchip"><b>${vals.filter(x => x.presente).length}</b> com paciente</span>
     <span class="rchip"><b>${vals.filter(x => x.bloqueado).length}</b> bloqueados</span>
     <span class="rchip rchip-sutil">${esc(c.fonte)}</span></div>`;
-  const grupos = [
-    ['admitir', 'Admitir (vago no app, paciente no censo)'],
-    ['substituir', 'Paciente diferente do app (marque para dar saída ao do app e admitir o do censo)'],
-    ['saida', 'Ocupado no app, sem paciente no censo (marque para registrar saída)'],
-    ['bloquear', 'Bloquear (bloqueado no censo)'],
-    ['liberar', 'Liberar (bloqueado no app, não no censo)']
-  ];
-  let corpo = '';
-  grupos.forEach(([tipo, titulo]) => {
-    const itens = censoAcoes.map((a, i) => ({ a, i })).filter(x => x.a.tipo === tipo);
-    if (!itens.length) return;
-    corpo += `<div class="censo-grupo"><div class="censo-grupo-t">${titulo} <span>${itens.length}</span></div>` +
-      itens.map(({ a, i }) => {
-        const ce = a.ce, det = [];
-        if (ce.adm) det.push('adm ' + fmtD(ce.adm));
-        if (ce.procedencia) det.push(esc(ce.procedencia));
-        if (ce.o2Censo) det.push(esc(ce.o2Censo));
-        if (ce.isolamento) det.push('isolamento: ' + esc(ce.isolamento));
-        let txt = '';
-        if (tipo === 'admitir') txt = `<b>${esc(ce.pac)}</b> <small>${det.join(' · ')}${a.obs ? ' · ' + esc(a.obs) : ''}</small>`;
-        else if (tipo === 'substituir') txt = `App: ${esc(a.atual)} → Censo: <b>${esc(ce.pac)}</b>`;
-        else if (tipo === 'saida') txt = `${esc(a.atual)} <small>(censo: ${esc(ce.situacao || 'sem paciente')})</small>`;
-        else if (tipo === 'bloquear') txt = `${esc(ce.motivo || 'sem motivo')}${leito(a.bedId).ocupado ? ' <small>(ocupado no app: só bloqueia se a saída também for registrada)</small>' : ''}`;
-        else txt = 'livre no censo';
-        return `<label class="censo-acao"><input type="checkbox" data-i="${i}"${a.marcado ? ' checked' : ''}>
-          <span class="censo-leito">${esc(BED[a.bedId].longo)}</span><span class="censo-txt">${txt}</span></label>`;
-      }).join('') + `</div>`;
-  });
-  if (!corpo) corpo = `<div class="ind-vazio">O painel já está igual ao censo. Nada a alterar.</div>`;
-  const nm = c.naoMapeados.length ? `<p class="hint">Linhas do censo não reconhecidas (ignoradas): ${c.naoMapeados.map(esc).join(', ')}.</p>` : '';
-  document.getElementById('censo-corpo').innerHTML = resumo + corpo + nm + `
-    <div class="btn-row">
-      <button class="btn btn-sec" onclick="fecharModal('modal-censo');renderPainel();">Fechar</button>
-      ${censoAcoes.length ? `<button class="btn btn-ok" onclick="aplicarCenso()">Aplicar selecionados</button>` : ''}
-    </div>`;
-  document.querySelectorAll('#censo-corpo .censo-acao input').forEach(cb => {
-    cb.addEventListener('change', () => { censoAcoes[+cb.dataset.i].marcado = cb.checked; });
-  });
-}
-
-async function aplicarCenso() {
-  const sel = censoAcoes.filter(a => a.marcado);
-  if (!sel.length) { toast('Nenhuma alteração marcada.', true); return; }
-  if (!confirm(`Aplicar ${sel.length} alteração(ões) do censo no painel?`)) return;
-  showLoading('Aplicando censo...');
-  let ok = 0; const falhas = [];
-  // Ordem: saídas → bloqueios/liberações → admissões
-  const ordem = { saida: 0, substituir: 1, bloquear: 2, liberar: 2, admitir: 3 };
-  sel.sort((a, b) => ordem[a.tipo] - ordem[b.tipo]);
-  for (const a of sel) {
-    try {
-      const atual = (await Store.get('nsp_leitos', a.bedId)) || { ocupado: false };
-      LEITOS[a.bedId] = atual;
-      if (a.tipo === 'saida' || a.tipo === 'substituir') {
-        if (atual.ocupado) await darSaida(a.bedId, 'Atualização pelo censo' + (a.ce.situacao ? ' (' + a.ce.situacao + ')' : ''), hojeISO(), '');
-      }
-      if (a.tipo === 'bloquear') {
-        if (leito(a.bedId).ocupado) { falhas.push(BED[a.bedId].longo + ' (ocupado)'); continue; }
-        const doc = { ...docLeitoVazio(leito(a.bedId)), setor: BED[a.bedId].setorId, bloqueado: true, bloqueadoMotivo: a.ce.motivo || '', bloqueadoDesde: hojeISO(), bloqueadoPor: usuarioEmail };
-        await Store.set('nsp_leitos', a.bedId, doc); LEITOS[a.bedId] = doc;
-        registrarMovimento({ tipo: 'bloquear', bedId: a.bedId, setor: doc.setor, data: hojeISO(), motivo: doc.bloqueadoMotivo, fonte: 'censo' });
-      }
-      if (a.tipo === 'liberar') {
-        const doc = { ...leito(a.bedId), setor: BED[a.bedId].setorId, bloqueado: false, bloqueadoMotivo: '', bloqueadoDesde: '', bloqueadoPor: '' };
-        await Store.set('nsp_leitos', a.bedId, doc); LEITOS[a.bedId] = doc;
-        registrarMovimento({ tipo: 'liberar', bedId: a.bedId, setor: doc.setor, data: hojeISO(), fonte: 'censo' });
-      }
-      if (a.tipo === 'admitir' || a.tipo === 'substituir') {
-        if (leito(a.bedId).ocupado) { falhas.push(BED[a.bedId].longo + ' (já ocupado)'); continue; }
-        const ce = a.ce;
-        const doc = novoDocLeito(a.bedId, { pac: ce.pac, adm: ce.adm || hojeISO(), procedencia: ce.procedencia, hd: ce.hd, o2: ce.o2, isolamento: ce.isolamento || 'Não' }, 'censo');
-        await Store.set('nsp_leitos', a.bedId, doc); LEITOS[a.bedId] = doc;
-        registrarMovimento({ tipo: 'admissao', bedId: a.bedId, setor: doc.setor, pac: doc.pac, data: doc.adm, internacaoId: doc.internacaoId, fonte: 'censo' });
-      }
-      ok++;
-    } catch (e) { console.error(e); falhas.push(BED[a.bedId].longo + ': ' + msgErro(e)); }
+  if (plano.alerta) {
+    corpo += `<div class="aviso-ind">⚠ <b>Nada foi alterado.</b> ${esc(plano.alerta)} Confira o censo do NIR.</div>
+      <div class="btn-row"><button class="btn btn-sec" onclick="fecharModal('modal-censo')">Fechar</button>
+      ${_isAdmin() ? `<button class="btn btn-imp" onclick="if(confirm('Aplicar mesmo assim? Os pacientes que não estão no censo receberão saída.'))processarCenso(censoLido,true)">Aplicar mesmo assim</button>` : ''}</div>`;
+  } else {
+    corpo += `<p><b>✓ Painel atualizado:</b> ${esc(CensoCore.textoResumo(plano.resumo))}.</p>` +
+      (plano.movs.length ? `<div class="censo-grupo">${plano.movs.map(linhaMov).join('')}</div>` : '') +
+      (falhas.length ? `<div class="aviso-ind">Não aplicado: ${falhas.map(esc).join('; ')}</div>` : '') +
+      `<p class="hint">Pacientes transferidos mantêm a ronda CCIH e a busca ativa NSP já feitas. Se algo estiver errado, corrija pelo cartão do leito.</p>
+      <div class="btn-row"><button class="btn btn-ok" onclick="fecharModal('modal-censo')">OK</button></div>`;
   }
-  hideLoading();
-  fecharModal('modal-censo');
-  toast(`✓ ${ok} alteração(ões) aplicada(s)` + (falhas.length ? ` · ${falhas.length} não aplicada(s)` : ''), !!falhas.length);
-  if (falhas.length) console.warn('Censo – não aplicadas:', falhas);
-  await carregarPainel();
+  if (c.naoMapeados.length) corpo += `<p class="hint">Linhas do censo não reconhecidas (ignoradas): ${c.naoMapeados.map(esc).join(', ')}.</p>`;
+  document.getElementById('censo-corpo').innerHTML = corpo;
+  abrirModal('modal-censo');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1787,19 +1643,35 @@ const DISP_CCIH = [
   { k: 'AVP', nome: 'Acesso venoso periférico (AVP)', tem: d => !!d.avp, data: d => d.avpData }
 ];
 
-function _calcCCIH(rondas, ocups, de, ate, setorId) {
+// Pacientes-dia de cada dia:
+//  1) censo OFICIAL do NIR às 17h (pdia__<data>, gravado pelo Apps Script);
+//  2) sem censo das 17h naquele dia (dias anteriores à automação, ou falha):
+//     estimativa do app = pacientes vistos no painel + pacientes com ronda,
+//     cada paciente contado UMA vez e num só setor (o da ronda; sem ronda, o do painel).
+function _calcCCIH(rondas, ocups, pdias, de, ate, setorId) {
   const fim = ate < hojeISO() ? ate : hojeISO();
   const ocupDia = {}; ocups.forEach(o => { ocupDia[o.data] = o.pacientes || {}; });
+  const pdiaDia = {}; (pdias || []).forEach(p => { pdiaDia[p.data] = p; });
   const rondaDia = {}; rondas.forEach(r => { (rondaDia[r.data] = rondaDia[r.data] || []).push(r); });
-  let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0;
+  let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0, diasOficial = 0, diasEstimados = 0;
   for (let d = de; d <= fim; d = addDias(d, 1)) {
     nDias++;
-    const pres = new Set();
-    Object.entries(ocupDia[d] || {}).forEach(([id, s]) => { if (setorId === 'todos' || s === setorId) pres.add(id); });
-    const rs = (rondaDia[d] || []).filter(r => setorId === 'todos' || r.setor === setorId);
-    rs.forEach(r => pres.add(r.internacaoId));
-    pacDia += pres.size; nRondas += new Set(rs.map(r => r.internacaoId)).size;
-    if (!pres.size) diasSemReg++;
+    const doDia = rondaDia[d] || [];
+    const rs = doDia.filter(r => setorId === 'todos' || r.setor === setorId);
+    nRondas += new Set(rs.map(r => r.internacaoId)).size;
+    const pd = pdiaDia[d];
+    if (pd) {
+      diasOficial++;
+      pacDia += setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
+      continue;
+    }
+    const setorPac = {};
+    Object.entries(ocupDia[d] || {}).forEach(([id, s]) => { setorPac[id] = s; });
+    doDia.forEach(r => { setorPac[r.internacaoId] = r.setor; });      // a ronda define o setor do dia
+    const ids = Object.keys(setorPac);
+    if (!ids.length) { diasSemReg++; continue; }
+    diasEstimados++;
+    pacDia += ids.filter(id => setorId === 'todos' || setorPac[id] === setorId).length;
   }
   const rs = rondas.filter(r => setorId === 'todos' || r.setor === setorId);
   const dev = {}; DISP_CCIH.forEach(x => { dev[x.k] = { dia: 0, dias: [] }; });
@@ -1818,14 +1690,15 @@ function _calcCCIH(rondas, ocups, de, ate, setorId) {
   });
   const ck = {};
   Object.keys(ep).forEach(k => { const v = Object.values(ep[k]); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
-  return { pacDia, nRondas, diasSemReg, nDias, dev, isol, ck, rs };
+  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, dev, isol, ck, rs };
 }
 
 function fmtTaxa(x, n) { return n ? (100 * x / n).toFixed(1).replace('.', ',') + '%' : '–'; }
 
 async function renderIndCCIH(de, ate, setor, cont) {
-  const [rondas, ocups] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate)]);
-  const R = _calcCCIH(rondas, ocups, de, ate, setor);
+  const [rondas, ocups, pdias] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate),
+                                                    Store.range('nsp_pacdia', 'data', de, ate)]);
+  const R = _calcCCIH(rondas, ocups, pdias, de, ate, setor);
   R.rs.sort((a, b) => (a.data + a.bedId).localeCompare(b.data + b.bedId));
   IND = { tipo: 'ccih', docs: R.rs, de, ate, setor };
   if (!R.rs.length && !R.pacDia) { cont.innerHTML = `<div class="ind-vazio">Nenhuma ronda CCIH registrada entre ${fmtD(de)} e ${fmtD(ate)}.</div>`; return; }
@@ -1833,7 +1706,8 @@ async function renderIndCCIH(de, ate, setor, cont) {
   const cob = R.pacDia ? R.nRondas / R.pacDia : 0;
   const avisoCob = R.pacDia && cob < 0.95
     ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Dias sem ronda deixam de contar dispositivos: as taxas abaixo estão <b>subestimadas</b> nessa proporção.</div>` : '';
-  const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem registro de pacientes (ninguém abriu o painel nem fez ronda nesses dias).</div>` : '';
+  const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem pacientes-dia (sem censo das 17h, ninguém abriu o painel nem fez ronda).</div>` : '';
+  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um num só setor)` : ''}.</p>`;
   const nt = _blocoNotifs(R.rs);
   const ckS = R.ck.SVD.s + R.ck.CVC.s, ckN = R.ck.SVD.n + R.ck.CVC.n;
 
@@ -1844,12 +1718,12 @@ async function renderIndCCIH(de, ate, setor, cont) {
       <td${ck ? ` class="${corPct(ck.s, ck.n)}"` : ''}>${ck ? (ck.n ? `${pct(ck.s, ck.n)} (${ck.s}/${ck.n})` : '–') : ''}</td></tr>`;
   }).join('');
 
-  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, de, ate, s.id) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
+  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, pdias, de, ate, s.id) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
   const isolTot = Object.values(R.isol).reduce((a, b) => a + b, 0);
 
   cont.innerHTML = `
     <p class="hint">Ronda CCIH (diária) · ${fmtD(de)} a ${fmtD(ate)}${setor !== 'todos' ? ' · ' + esc(SETOR[setor].nome) : ''}. Taxa de utilização = dispositivo-dia ÷ pacientes-dia × 100.</p>
-    ${avisoCob}${avisoReg}
+    ${avisoCob}${avisoReg}${fontePD}
     <div class="ind-grid">
       ${cardInd('Pacientes-dia', R.pacDia, `${R.nDias} dia(s) no período`)}
       ${cardInd('Rondas CCIH', R.nRondas, `cobertura ${pct(R.nRondas, R.pacDia)} dos pacientes-dia`, corPct(R.nRondas, R.pacDia))}

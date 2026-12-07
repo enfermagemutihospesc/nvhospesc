@@ -49,6 +49,29 @@ Siga o cabeçalho de `apps-script/Code.gs`: cole a `apiKey` do Firebase e os IDs
 
 A conta Google que publicar o Apps Script precisa ter **acesso de edição** à planilha de notificações.
 
+### 4.1 Automático: censo às 06h e pacientes-dia às 17h
+
+| Horário | Função | O que faz |
+|---|---|---|
+| 06h | `censoAutomatico` | Lê o censo do NIR e deixa o painel igual a ele, **sem ninguém abrir o app** |
+| 17h | `pacientesDiaAutomatico` | Conta os pacientes do censo do NIR (por setor) → pacientes-dia **oficial** (`pdia__<data>` e aba `PACIENTES_DIA`) |
+
+Para ligar:
+1. No app, em **👥 Usuários**, crie o usuário robô (ex.: `censo.automatico@hospesc.com.br`, Membro, NSP). Anote a senha provisória.
+2. No Apps Script: **⚙️ Configurações do projeto → Propriedades do script** → `ROBO_EMAIL` e `ROBO_SENHA`.
+3. No `Code.gs`: preencha `APP_URL` (endereço do app no GitHub Pages), `CENSO_PLANILHA_ID` e, se quiser aviso por e-mail, `EMAIL_AVISO`.
+4. Rode `testarCensoSemGravar()` e confira em **Execuções** o que seria feito (não grava nada).
+5. Rode `instalarGatilhos()` uma vez e autorize. O Google executa entre a hora cheia e uns 15 min depois.
+
+O script baixa `config.js` e `censo-core.js` do próprio app: a regra é **a mesma** do botão 📥 e não precisa ser copiada. Se o GitHub estiver fora do ar, usa a última cópia baixada.
+
+**Regra de atualização pelo censo** (`censo-core.js`, igual no app e no automático):
+- mesmo leito e mesmo nome (ou mesma data de admissão) → mesmo paciente; se o NIR corrigiu o nome, só o nome muda;
+- paciente que aparece em **outro leito** → **transferência interna**: mantém a internação, então a ronda CCIH e a busca ativa NSP já feitas continuam valendo e os dispositivos vão junto;
+- paciente que **sumiu** do censo → **saída automática** (registrada em `mov__` e na aba MOVIMENTOS);
+- paciente novo → admissão; bloqueios e liberações seguem o censo; leito sem linha no censo não é tocado;
+- **trava:** se o censo reconhecer menos da metade dos leitos ou mandar dar saída a mais da metade dos pacientes, **nada é aplicado**, aparece um aviso ⚠ no painel e (se configurado) sai um e-mail. Um administrador pode aplicar pelo 📥 depois de conferir.
+
 ## Dados (coleção única `busca_ativa_nsp`)
 
 | Prefixo do documento | Conteúdo |
@@ -57,7 +80,8 @@ A conta Google que publicar o Apps Script precisa ter **acesso de edição** à 
 | `leito__<leito>` | Paciente atual: nome, admissão, procedência, HD, alergia, isolamento, dispositivos |
 | `visita__<data>_<internação>` | Busca ativa NSP (uma por paciente por semana) |
 | `ronda__<data>_<internação>` | Ronda CCIH (uma por paciente por dia) |
-| `ocup__<data>` | Pacientes presentes no dia (base dos pacientes-dia) |
+| `pdia__<data>` | Pacientes-dia oficial: censo do NIR às 17h (total e por setor) |
+| `ocup__<data>` | Pacientes vistos no painel no dia (estimativa de pacientes-dia nos dias sem `pdia__`) |
 | `mov__<data>_<id>` | Histórico de admissões, saídas, transferências e bloqueios (não pode ser apagado) |
 | `config__censo` | Último censo importado (só nome, admissão, procedência, HD, O₂ e isolamento) |
 
@@ -76,7 +100,7 @@ O painel tem uma chave **🛡 Busca ativa NSP | 🧫 Ronda CCIH**. Cada modo mos
 
 - A ronda CCIH abre preenchida com a última ronda; se nada mudou, **"Sem alterações – salvar ronda"** grava em um toque.
 - O isolamento registrado na ronda CCIH aparece na busca ativa NSP, que confere a **sinalização** do isolamento.
-- O app guarda os **pacientes do dia** (`ocup__<data>`) ao abrir o painel, admitir, transferir e importar o censo. Com as rondas, calcula **pacientes-dia, dispositivos-dia e taxa de utilização** (aba CCIH dos indicadores), com aviso quando a cobertura da ronda é menor que 95%.
+- **Pacientes-dia** = censo oficial do NIR às 17h (`pdia__`). Nos dias sem esse registro (antes de ligar o automático, ou se falhar), o app estima: pacientes vistos no painel (`ocup__`) + pacientes com ronda, cada um contado **uma vez e num só setor** (o da ronda; sem ronda, o do painel). A tela de indicadores mostra quantos dias de cada tipo entraram. Com as rondas, calcula **dispositivos-dia e taxa de utilização** (aba CCIH), com aviso quando a cobertura da ronda é menor que 95%.
 
 ## Exportar notificações (administrador)
 
