@@ -1763,6 +1763,38 @@ function _baixarCSV(linhas, nome, cabecalho) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Relatório em PDF: monta uma página limpa com os indicadores já calculados na
+// tela e abre a impressão do navegador ("Salvar como PDF"). Sem bibliotecas.
+function gerarPDFIndicadores() {
+  const cont = document.getElementById('ind-conteudo');
+  if (!IND || !cont || cont.querySelector('.ind-vazio')) { toast('Atualize os indicadores com um período que tenha registros.', true); return; }
+  const ccih = IND.tipo === 'ccih';
+  const setorNome = IND.setor === 'todos' ? 'Todos os setores' : (SETOR[IND.setor] ? SETOR[IND.setor].nome : IND.setor);
+  const agora = new Date();
+  const gerado = fmtD(hojeISO()) + ' ' + pad2(agora.getHours()) + ':' + pad2(agora.getMinutes());
+  let rel = document.getElementById('relatorio-print');
+  if (!rel) { rel = document.createElement('div'); rel.id = 'relatorio-print'; document.body.appendChild(rel); }
+  rel.innerHTML = `
+    <div class="rp-cab">
+      <img src="logo.png" alt="">
+      <div class="rp-tit">
+        <div class="rp-sup">Núcleo de Segurança do Paciente · CCIH</div>
+        <h1>Relatório de indicadores – ${ccih ? 'Ronda CCIH' : 'Busca ativa NSP'}</h1>
+        <div class="rp-meta"><b>Período:</b> ${fmtD(IND.de)} a ${fmtD(IND.ate)} &nbsp;·&nbsp; <b>Setor:</b> ${esc(setorNome)}</div>
+      </div>
+    </div>
+    <div class="rp-corpo">${cont.innerHTML}</div>
+    <div class="rp-rodape">Gerado em ${gerado} por ${esc(perfil && perfil.nome ? perfil.nome : usuarioEmail || '')} · App Busca Ativa NSP/CCIH · Hospital dos Pescadores</div>`;
+  const tituloAntes = document.title;
+  document.title = `Indicadores_${ccih ? 'CCIH' : 'NSP'}_${IND.de}_a_${IND.ate}${IND.setor === 'todos' ? '' : '_' + IND.setor}`;
+  const limpar = () => { document.body.classList.remove('imprimindo'); document.title = tituloAntes; window.removeEventListener('afterprint', limpar); };
+  window.addEventListener('afterprint', limpar);
+  document.body.classList.add('imprimindo');
+  const img = rel.querySelector('img');
+  const imprimir = () => { try { window.print(); } catch (e) { toast('Este aparelho não abriu a impressão. Tente pelo navegador do computador.', true); } setTimeout(limpar, 60000); };
+  if (img && !img.complete) { img.onload = img.onerror = imprimir; } else imprimir();
+}
+
 function exportarCSV() {
   if (!IND || !IND.docs.length) { toast('Atualize os indicadores com um período que tenha registros.', true); return; }
   const ccih = IND.tipo === 'ccih';

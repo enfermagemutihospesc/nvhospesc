@@ -289,3 +289,27 @@ textarea{width:100%;resize:vertical;min-height:80px;line-height:1.6;padding:8px 
 .xn-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .xn-filtros .fl{flex:0 0 auto}
 .xn-passos{background:var(--azul-xl);border:1px solid var(--azul-cl);border-radius:8px;padding:8px 11px;font-size:.76rem;margin:8px 0;line-height:1.5}
+
+/* ── Relatório de indicadores em PDF (impressão do navegador) ── */
+#relatorio-print{display:none}
+@media print{
+  @page{size:A4;margin:12mm 11mm}
+  body.imprimindo{background:white!important}
+  body.imprimindo > *:not(#relatorio-print){display:none!important}
+  body.imprimindo #relatorio-print{display:block;font-size:10pt;color:#1a2a3a;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #relatorio-print .rp-cab{display:flex;align-items:center;gap:14px;border-bottom:2.5px solid #0a3d6b;padding-bottom:9px;margin-bottom:12px}
+  #relatorio-print .rp-cab img{height:46px}
+  #relatorio-print .rp-sup{font-size:8pt;font-weight:700;color:#5a6a7a;text-transform:uppercase;letter-spacing:.05em}
+  #relatorio-print h1{font-size:15pt;color:#0a3d6b;margin:2px 0 3px}
+  #relatorio-print .rp-meta{font-size:9.5pt}
+  #relatorio-print .ind-grid{grid-template-columns:repeat(3,1fr);gap:8px}
+  #relatorio-print .ind-card{box-shadow:none;padding:9px 11px;break-inside:avoid}
+  #relatorio-print .ind-card-v{font-size:16pt}
+  #relatorio-print .ind-grupo{break-inside:avoid;margin-top:12px}
+  #relatorio-print .tab-wrap{overflow:visible!important}
+  #relatorio-print table{width:100%;font-size:8.5pt}
+  #relatorio-print tr{break-inside:avoid}
+  #relatorio-print .aviso-ind{break-inside:avoid}
+  #relatorio-print button{display:none!important}
+  #relatorio-print .rp-rodape{margin-top:14px;padding-top:6px;border-top:1px solid #c8d6e5;font-size:7.5pt;color:#7a8a9a}
+}

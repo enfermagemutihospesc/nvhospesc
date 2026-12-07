@@ -18,7 +18,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261207a">
+<link rel="stylesheet" href="styles.css?v=20261207b">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -297,6 +297,7 @@
       </div>
       <button class="btn btn-pri btn-sm" onclick="renderIndicadores()">🔄 Atualizar</button>
       <button class="btn btn-sm btn-ok" onclick="exportarCSV()">⬇ Exportar CSV</button>
+      <button class="btn btn-sm btn-pri" onclick="gerarPDFIndicadores()">📄 Gerar PDF</button>
     </div>
     <div id="ind-conteudo"><div class="ind-vazio">Escolha o período e clique em Atualizar.</div></div>
   </div>
@@ -441,8 +442,8 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261207a"></script>
-<script defer src="censo-core.js?v=20261207a"></script>
-<script defer src="app.js?v=20261207a"></script>
+<script defer src="config.js?v=20261207b"></script>
+<script defer src="censo-core.js?v=20261207b"></script>
+<script defer src="app.js?v=20261207b"></script>
 </body>
 </html>
