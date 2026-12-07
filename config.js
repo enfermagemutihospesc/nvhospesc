@@ -39,7 +39,7 @@
     // Deixe vazio até publicar o Code.gs. Com a URL preenchida, cada visita
     // salva é enviada para a planilha de destino, e o botão "Importar do Drive"
     // passa a ler o censo direto da planilha do NIR.
-    APPS_SCRIPT_URL: '',
+    APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbz2YWGdo7cwoBFOMD7e4YKeX9oeGmd9gJxbCpU7p8kNFHSt9gYtmYKt7cK9c1H-aBG6/exec',
 
     // ── ACESSO ───────────────────────────────────────────────────────────────
     // Administradores fixos (gerenciam usuários, bloqueiam/liberam leitos).
