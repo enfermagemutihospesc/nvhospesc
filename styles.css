@@ -281,6 +281,12 @@ textarea{width:100%;resize:vertical;min-height:80px;line-height:1.6;padding:8px 
 .leito-iras-btn.btn-ccih.leito-iras-btn--preenchido{background:#1a6b3a;color:#fff}
 .lb-sutil{opacity:.55}
 #t-visita[data-tipo="nsp"] .so-ccih,#t-visita[data-tipo="ccih"] .so-nsp{display:none}
+#t-visita[data-tipo="visita"] #v-isol-info{display:none}
+#t-visita[data-tipo="visita"] .card{display:flex;flex-direction:column}
+#t-visita[data-tipo="visita"] .card>*{order:3}
+#t-visita[data-tipo="visita"] .card>.secao:first-child{order:0}
+#t-visita[data-tipo="visita"] .card>.so-ccih{order:1}
+#t-visita[data-tipo="visita"] .card>.so-nsp{order:2}
 #t-visita[data-tipo="ccih"] .app-header{background:linear-gradient(135deg,#0d5230,#1a8a4c)}
 .sem-alt{background:#eaf7ef;border:1.5px solid #a8dcc0;border-radius:9px;padding:9px 11px;display:flex;flex-direction:column;gap:8px;font-size:.8rem;color:#0d5230}
 .sem-alt .btn{align-self:flex-start}

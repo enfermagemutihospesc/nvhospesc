@@ -55,7 +55,8 @@
     // divididos entre os dias de visita da equipe.
     // Ronda CCIH: TODOS os pacientes, TODOS os dias (inclusive fim de semana).
     VISITAS_POR_SEMANA: 3,   // só vale se NSP_DIARIO for false
-    NSP_DIARIO: true,        // true = busca ativa NSP de TODOS os pacientes TODOS OS DIAS (igual à ronda CCIH)
+    NSP_DIARIO: true,
+    VISITA_UNICA: true,      // true = uma visita só por leito/dia: NSP + CCIH no mesmo formulário, salvas juntas        // true = busca ativa NSP de TODOS os pacientes TODOS OS DIAS (igual à ronda CCIH)
 
     // ── SETORES E LEITOS (espelho do censo do NIR; PS e Clínica Médica) ────────────────
     // "censo"      = rótulo da coluna B do censo usado na importação.

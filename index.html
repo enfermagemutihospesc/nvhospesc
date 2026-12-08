@@ -18,7 +18,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261207c">
+<link rel="stylesheet" href="styles.css?v=20261208a">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -140,6 +140,10 @@
         <div class="ident-grid" id="v-ident"></div>
         <div class="fl"><label for="v-enf">Enfermeiro(a) do plantão</label><input type="text" id="v-enf" class="uc-live" placeholder="Nome do(a) enfermeiro(a) responsável" list="dl-enfermeiros"></div>
         <datalist id="dl-enfermeiros"></datalist>
+        <div class="sem-alt" id="v-sem-alt-tudo" style="display:none;">
+          <div id="v-sem-alt-tudo-txt"></div>
+          <button type="button" class="btn btn-ok" onclick="salvarSemAlteracoes()">✓ Sem alterações – salvar visita</button>
+        </div>
       </div>
     </div>
 
@@ -149,7 +153,7 @@
       <div class="secao-c">
         <div class="sem-alt" id="v-sem-alt-nsp" style="display:none;">
           <div id="v-sem-alt-nsp-txt"></div>
-          <button type="button" class="btn btn-ok" onclick="salvarBuscaNSP(true)">✓ Sem alterações – salvar busca ativa</button>
+          <button type="button" class="btn btn-ok" onclick="salvarSemAlteracoes()">✓ Sem alterações – salvar busca ativa</button>
         </div>
         <div class="linha-pergunta">
           <span class="sub-t">Alergia</span>
@@ -169,7 +173,7 @@
       <div class="secao-c">
         <div class="sem-alt" id="v-sem-alt" style="display:none;">
           <div id="v-sem-alt-txt"></div>
-          <button type="button" class="btn btn-ok" onclick="salvarRonda(true)">✓ Sem alterações – salvar ronda</button>
+          <button type="button" class="btn btn-ok" onclick="salvarSemAlteracoes()">✓ Sem alterações – salvar ronda</button>
         </div>
         <div class="disp-blk">
           <div class="disp-t">Paciente em isolamento / precaução</div>
@@ -446,8 +450,8 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261207c"></script>
-<script defer src="censo-core.js?v=20261207c"></script>
-<script defer src="app.js?v=20261207c"></script>
+<script defer src="config.js?v=20261208a"></script>
+<script defer src="censo-core.js?v=20261208a"></script>
+<script defer src="app.js?v=20261208a"></script>
 </body>
 </html>

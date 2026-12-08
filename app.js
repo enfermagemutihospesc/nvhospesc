@@ -17,7 +17,7 @@ let mostrarVisitados = false;     // por padrão o painel esconde quem já foi v
 let LEITOS = {};                  // bedId → documento do leito (nsp_leitos)
 let VISITAS = [];                 // buscas ativas NSP da SEMANA da dataRef (nsp_visitas)
 let RONDAS = [];                  // rondas CCIH do DIA da dataRef (ccih_rondas)
-let modoPainel = 'nsp';           // 'nsp' (busca ativa semanal) | 'ccih' (ronda diária)
+let modoPainel = 'nsp';           // 'nsp' | 'ccih' | 'visita' (VISITA_UNICA: NSP + CCIH juntas)
 let CENSO = null;                 // último censo importado (nsp_config/censo)
 
 // ── ÍNDICE DE LEITOS (a partir do config.js) ────────────────────────────────
@@ -414,7 +414,7 @@ function mostrarTela(id) {
 function irPainel() {
   let m = null;
   try { m = localStorage.getItem('nsp_modo'); } catch (e) {}
-  modoPainel = (m === 'nsp' || m === 'ccih') ? m : (perfil && perfil.funcao === 'CCIH' ? 'ccih' : 'nsp');
+  modoPainel = CFG.VISITA_UNICA ? 'visita' : (m === 'nsp' || m === 'ccih') ? m : (perfil && perfil.funcao === 'CCIH' ? 'ccih' : 'nsp');
   mostrarTela('t-painel');
   atualizarCabecalhoUsuario();
   carregarPainel();
@@ -479,7 +479,10 @@ function rondaDe(id) {
   if (!l.ocupado || !l.internacaoId) return null;
   return RONDAS.find(r => r.internacaoId === l.internacaoId) || null;
 }
-function feitoDe(id) { return modoPainel === 'ccih' ? rondaDe(id) : visitaDe(id); }
+function feitoDe(id) {
+  if (modoPainel === 'visita') { const v = visitaDe(id), r = rondaDe(id); return v && r ? v : null; }   // completa = NSP + CCIH
+  return modoPainel === 'ccih' ? rondaDe(id) : visitaDe(id);
+}
 
 function mudarModo(m) {
   if (m !== 'nsp' && m !== 'ccih') return;
@@ -563,6 +566,7 @@ function contagem(setorId) {
     diarios: ocup.filter(b => b.nspDiario).length,
     diariosFeitos: ocup.filter(b => b.nspDiario && visitaDe(b.id)).length,
     rondas: ocup.filter(b => rondaDe(b.id)).length,
+    completos: ocup.filter(b => visitaDe(b.id) && rondaDe(b.id)).length,
     disp: ocup.reduce((acc, b) => {
       const d = leito(b.id).disp || {};
       if (d.elim === 'SVD') acc.SVD++; if (d.cvc) acc.CVC++; if (d.o2 === 'TOT') acc.TOT++; if (d.o2 === 'TQT') acc.TQT++;
@@ -573,19 +577,20 @@ function contagem(setorId) {
 }
 
 function renderPainel() {
-  const ccih = modoPainel === 'ccih';
+  const ccih = modoPainel === 'ccih', uni = modoPainel === 'visita';
+  document.getElementById('modo-toggle').style.display = uni ? 'none' : '';
   document.querySelectorAll('#modo-toggle [data-modo]').forEach(b => {
     const on = b.dataset.modo === modoPainel;
     b.classList.toggle('ativo', on); b.setAttribute('aria-pressed', on);
   });
   document.getElementById('t-painel').dataset.modo = modoPainel;
-  document.getElementById('lbl-mostrar').textContent = ccih ? 'Mostrar também os que já têm ronda neste dia' : (CFG.NSP_DIARIO ? 'Mostrar também os já visitados neste dia' : 'Mostrar também os já visitados nesta semana');
+  document.getElementById('lbl-mostrar').textContent = uni ? 'Mostrar também os já visitados neste dia' : ccih ? 'Mostrar também os que já têm ronda neste dia' : (CFG.NSP_DIARIO ? 'Mostrar também os já visitados neste dia' : 'Mostrar também os já visitados nesta semana');
 
   // Abas por setor (pendentes do modo atual)
   const tabs = [{ id: 'todos', sigla: 'Todos' }, ...CFG.SETORES];
   document.getElementById('setor-tabs').innerHTML = tabs.map(s => {
     const c = contagem(s.id);
-    const pend = c.ocupados - (ccih ? c.rondas : c.visitados);
+    const pend = c.ocupados - (uni ? c.completos : ccih ? c.rondas : c.visitados);
     return `<button class="setor-tab${setorAtivo === s.id ? ' ativa' : ''}" data-setor="${s.id}">
       ${esc(s.sigla)} <span class="setor-tab-n">${pend} pend.</span></button>`;
   }).join('');
@@ -594,7 +599,11 @@ function renderPainel() {
   const c = contagem(setorAtivo);
   const chips = [];
   chips.push(`<span class="rchip">🛏 <b>${c.ocupados}</b> ocupados de ${c.ativos} ativos · ${pct(c.ocupados, c.ativos)}</span>`);
-  if (ccih) {
+  if (uni) {
+    const pend = c.ocupados - c.completos;
+    chips.push(`<span class="rchip ${pend === 0 && c.ocupados ? 'rchip-ok' : ''}">🩺 Visita de ${fmtD(dataRef).slice(0, 5)}: <b>${c.completos}</b> de ${c.ocupados} pacientes · <b>${pend}</b> pendente${pend === 1 ? '' : 's'}</span>`);
+    chips.push(`<span class="rchip rchip-sutil">Dispositivos agora: SVD ${c.disp.SVD} · CVC ${c.disp.CVC} · VM/TOT ${c.disp.TOT} · TQT ${c.disp.TQT} · 🦠 isolamento ${c.isol}</span>`);
+  } else if (ccih) {
     const pend = c.ocupados - c.rondas;
     chips.push(`<span class="rchip ${pend === 0 && c.ocupados ? 'rchip-ok' : ''}">🧫 Ronda CCIH de ${fmtD(dataRef).slice(0, 5)}: <b>${c.rondas}</b> de ${c.ocupados} pacientes · <b>${pend}</b> pendente${pend === 1 ? '' : 's'}</span>`);
     chips.push(`<span class="rchip rchip-sutil">Dispositivos agora: SVD ${c.disp.SVD} · CVC ${c.disp.CVC} · VM/TOT ${c.disp.TOT} · TQT ${c.disp.TQT} · 🦠 isolamento ${c.isol}</span>`);
@@ -636,9 +645,9 @@ function renderPainel() {
     });
     if (htmlSetor) html += (setorAtivo === 'todos' ? `<div class="setor-t">${esc(s.nome)}</div>` : '') + htmlSetor;
   });
-  const todosFeitos = c.ocupados && (ccih ? c.rondas : c.visitados) === c.ocupados;
+  const todosFeitos = c.ocupados && (uni ? c.completos : ccih ? c.rondas : c.visitados) === c.ocupados;
   document.getElementById('painel-grid').innerHTML = html ||
-    `<div class="ind-vazio">${todosFeitos ? (ccih ? '✓ Todos os pacientes internados já têm a ronda CCIH deste dia.' : (CFG.NSP_DIARIO ? '✓ Todos os pacientes internados já têm a busca ativa NSP deste dia.' : '✓ Todos os pacientes internados já foram visitados pelo NSP nesta semana.')) : 'Nenhum leito para mostrar com os filtros atuais.'}</div>`;
+    `<div class="ind-vazio">${todosFeitos ? (uni ? '✓ Todos os pacientes internados já têm a visita deste dia.' : ccih ? '✓ Todos os pacientes internados já têm a ronda CCIH deste dia.' : (CFG.NSP_DIARIO ? '✓ Todos os pacientes internados já têm a busca ativa NSP deste dia.' : '✓ Todos os pacientes internados já foram visitados pelo NSP nesta semana.')) : 'Nenhum leito para mostrar com os filtros atuais.'}</div>`;
 }
 
 function chipsDispositivos(disp) {
@@ -656,7 +665,7 @@ function _notifsPendentes(docs) {
 }
 
 function cardLeito(id) {
-  const b = BED[id], l = leito(id), v = visitaDe(id), r = rondaDe(id), feito = modoPainel === 'ccih' ? r : v;
+  const b = BED[id], l = leito(id), v = visitaDe(id), r = rondaDe(id), feito = feitoDe(id);
   const cls = ['leito-card', l.bloqueado ? 'bloqueado' : l.ocupado ? 'ocupado' : 'vago', feito ? 'visitado' : ''].join(' ');
   const cab = `<div class="leito-num"><span>${esc(b.curto)}</span>${feito ? '<span title="Concluído">✓</span>' : ''}</div>`;
 
@@ -682,7 +691,7 @@ function cardLeito(id) {
   if (l.alergia === 'Sim') badges.push(`<span class="lb lb-high">⚠ Alergia</span>`);
   // Situação das duas rotinas (a do modo atual em destaque)
   const selo = (tipo, doc, txtOk, txtPend) => {
-    const atual = modoPainel === tipo;
+    const atual = modoPainel === tipo || modoPainel === 'visita';
     return `<span class="lb ${doc ? 'lb-ok' : 'lb-warn'}${atual ? '' : ' lb-sutil'}">${doc ? txtOk : txtPend}</span>`;
   };
   badges.push(selo('nsp', v, `NSP ✓ ${v ? (b.nspDiario && v.data === hojeISO() ? 'hoje' : fmtD(v.data).slice(0, 5)) : ''}`, b.nspDiario && !CFG.NSP_DIARIO ? 'NSP diário pendente' : 'NSP pendente'));
@@ -691,7 +700,9 @@ function cardLeito(id) {
   if (pend) badges.push(`<span class="lb lb-warn">⚠ ${pend} notif. ⏳</span>`);
   if (v && v.scores && v.scores.nsp && v.scores.nsp.naoConformes) badges.push(`<span class="lb lb-high">${v.scores.nsp.naoConformes} NC NSP</span>`);
 
-  const btn = modoPainel === 'ccih'
+  const btn = modoPainel === 'visita'
+    ? (v && r ? '✓ VISITA FEITA' : v || r ? '🩺 COMPLETAR VISITA (falta ' + (v ? 'CCIH' : 'NSP') + ')' : '🩺 VISITA DO DIA')
+    : modoPainel === 'ccih'
     ? (r ? '✓ RONDA CCIH FEITA' : '🧫 RONDA CCIH')
     : (v ? '✓ NSP EM ' + fmtD(v.data).slice(0, 5) : '🛡 BUSCA ATIVA NSP');
 
@@ -965,6 +976,7 @@ function abrirVisita(bedId) { abrirFormulario(bedId, 'nsp'); }   // compatibilid
 function abrirFormulario(bedId, tipo) {
   const l = leito(bedId);
   if (!l.ocupado) { abrirAdmissao(bedId); return; }
+  if (tipo === 'visita') { abrirVisitaUnica(bedId); return; }
   const ccih = tipo === 'ccih';
   const ex = ccih ? rondaDe(bedId) : visitaDe(bedId);
   if (ex) {
@@ -1008,6 +1020,100 @@ function abrirFormulario(bedId, tipo) {
   atualizarScore();
   visitaSuja = false;
   mostrarTela('t-visita');
+}
+
+// ── VISITA ÚNICA (CFG.VISITA_UNICA): NSP + CCIH no mesmo formulário ──────────
+// Por baixo continuam dois registros (busca ativa NSP e ronda CCIH), para os
+// indicadores e as planilhas não mudarem. As notificações ficam na busca ativa.
+let visitaExRonda = null;
+function abrirVisitaUnica(bedId) {
+  const l = leito(bedId);
+  const exN = visitaDe(bedId), exR = rondaDe(bedId);
+  if (exN && exR && !confirm(`${l.pac} já tem a visita de ${fmtD(exN.data)} (por ${exN.autorNome || exN.autor}).\n\nAbrir essa visita para consultar ou corrigir?`)) return;
+  formTipo = 'visita';
+  visitaBedId = bedId;
+  visitaExistente = exN; visitaExRonda = exR;
+  visitaData = exN ? exN.data : exR ? exR.data : dataRef;
+  const tela = document.getElementById('t-visita');
+  tela.dataset.tipo = 'visita';
+  document.getElementById('v-titulo').textContent = 'Visita NSP/CCIH – ' + BED[bedId].curto;
+  document.getElementById('v-sub').textContent = `${BED[bedId].setorNome} · ${BED[bedId].grupo} · ${fmtD(visitaData)}${exN || exR ? ' · ' + (exN && exR ? 'corrigindo a visita do dia' : 'completando a visita do dia') : ''}`;
+  document.getElementById('btn-salvar-visita').textContent = '✓ Salvar visita';
+  renderIdentVisita();
+  const uN = l.ultimaVisita, uR = l.ultimaRonda;
+  const ultEnf = [uN, uR].filter(x => x && x.enfermeiro).sort((a, b) => (b.data || '').localeCompare(a.data || ''))[0];
+  sf('v-enf', (exN && exN.enfermeiro) || (exR && exR.enfermeiro) || (ultEnf ? ultEnf.enfermeiro : ''));
+  NOTIFS = JSON.parse(JSON.stringify(((exN && exN.notif && exN.notif.itens) || []).concat((exR && exR.notif && exR.notif.itens) || [])));
+  renderNotifs();
+  sf('v-obs', (exN && exN.obs) || (exR && exR.obs) || '');
+  // NSP
+  setRadio('v-alergia', exN ? exN.alergia : l.alergia);
+  VIS.nsp = { ...((exN && exN.nsp) || (uN && uN.nsp) || {}) };
+  // CCIH
+  preencherDisp(exR ? (exR.disp || {}) : (l.disp || {}));
+  setRadio('v-isol', exR ? exR.isolamento : (l.isolamento || ''));
+  renderIsolInfo();
+  renderNSPItens();
+  onMudaDisp(true);
+  esconderSemAlt();
+  // "Sem alterações" da visita inteira: só se já houve visita/ronda anterior e nada de hoje
+  const box = document.getElementById('v-sem-alt-tudo'), txt = [];
+  if (!exN && uN && uN.nsp && uN.data < visitaData) txt.push(`busca ativa NSP de ${fmtD(uN.data)}${uN.porNome ? ' (' + esc(uN.porNome) + ')' : ''}`);
+  if (!exR && uR && uR.data && uR.data < visitaData) txt.push(`ronda CCIH de ${fmtD(uR.data)}${uR.porNome ? ' (' + esc(uR.porNome) + ')' : ''}`);
+  if (!exN && !exR && txt.length === 2) {
+    box.style.display = '';
+    const mesma = uN.data === uR.data && (uN.porNome || '') === (uR.porNome || '');
+    document.getElementById('v-sem-alt-tudo-txt').innerHTML = (mesma
+      ? `Dados trazidos da <b>última visita (${fmtD(uN.data)}${uN.porNome ? ', ' + esc(uN.porNome) : ''})</b>.`
+      : `Dados trazidos da última ${txt.join(' e da ')}.`) + ' Conferiu tudo no leito e nada mudou? Salve com um toque.';
+  } else box.style.display = 'none';
+  atualizarScore();
+  visitaSuja = false;
+  mostrarTela('t-visita');
+}
+
+async function salvarVisitaUnica(semAlteracoes) {
+  const bedId = visitaBedId, l = leito(bedId), b = BED[bedId];
+  if (!l.ocupado) { toast('Este leito não tem paciente.', true); return; }
+  // NSP
+  const visiveis = nspVisiveis(ctxVisitaUnica());
+  const nsp = {}; visiveis.forEach(it => { if (VIS.nsp[it.id]) nsp[it.id] = VIS.nsp[it.id]; });
+  const alergia = gRadio('v-alergia');
+  const sc = avaliarNSP(visiveis, nsp);
+  // CCIH
+  const disp = dispAtual(), isolamento = gRadio('v-isol');
+  const faltando = [];
+  if (!gf('v-enf').trim()) faltando.push('enfermeiro(a) do plantão');
+  if (!alergia) faltando.push('alergia');
+  if (sc.pendentes) faltando.push(`${sc.pendentes} item(ns) de segurança`);
+  if (!isolamento) faltando.push('isolamento');
+  if (!disp.elim) faltando.push('eliminação/SVD');
+  if (disp.cvc === null) faltando.push('CVC');
+  if (disp.avp === null) faltando.push('AVP');
+  if (!disp.o2) faltando.push('O₂/VM');
+  if (disp.elim === 'SVD' && !disp.svdCk) faltando.push('check-list de inserção da SVD');
+  if (disp.cvc && !disp.cvcCk) faltando.push('check-list de inserção do CVC');
+  const errosNotif = validarNotifs();
+  if (errosNotif.length) { toast(errosNotif[0], true); document.getElementById('v-notifs').scrollIntoView({ behavior: 'smooth' }); return; }
+  if (faltando.length && !confirm('Ainda falta preencher:\n• ' + faltando.join('\n• ') + '\n\nSalvar como visita PARCIAL?')) return;
+
+  const parcial = faltando.length > 0, id = visitaData + '_' + l.internacaoId;
+  const docN = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b, visitaExistente),
+                 alergia, isolamento: isolamento || l.isolamento || '', nsp, scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial };
+  const docR = { id, tipo: 'ccih', ..._baseDoc(l, b, visitaExRonda), notif: { itens: [] }, isolamento, disp, semAlteracoes: !!semAlteracoes, parcial };
+  const quem = { por: usuarioEmail, porNome: perfil ? perfil.nome : '', enfermeiro: docN.enfermeiro || '' };
+  const novoLeito = { ...l };
+  if (!l.ultimaVisita || visitaData >= l.ultimaVisita.data)
+    Object.assign(novoLeito, { alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, ...quem } });
+  if (!l.ultimaRonda || visitaData >= l.ultimaRonda.data)
+    Object.assign(novoLeito, { isolamento, disp, ultimaRonda: { data: visitaData, ...quem } });
+  await _gravarDocs([docN, docR], novoLeito, 'visita');
+}
+
+// Contexto dos itens NSP na visita única: o isolamento é o marcado agora (parte CCIH)
+function ctxVisitaUnica() {
+  const i = gRadio('v-isol');
+  return { alergia: gRadio('v-alergia') === 'Sim', isolamento: !!i && i !== 'Não' };
 }
 
 function preencherDisp(disp) {
@@ -1059,6 +1165,7 @@ function renderIdentVisita() {
 
 // Contexto dos itens NSP: alergia (marcada na visita) e isolamento (vem da ronda CCIH)
 function ctxVisita() {
+  if (formTipo === 'visita') return ctxVisitaUnica();
   const isol = leito(visitaBedId).isolamento;
   return { alergia: gRadio('v-alergia') === 'Sim', isolamento: !!isol && isol !== 'Não' };
 }
@@ -1086,9 +1193,16 @@ function renderNSPItens() {
   document.getElementById('v-nsp-itens').innerHTML = html;
 }
 
+function esconderSemAlt() {
+  ['v-sem-alt', 'v-sem-alt-nsp', 'v-sem-alt-tudo'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
+}
+function salvarSemAlteracoes() {
+  return formTipo === 'visita' ? salvarVisitaUnica(true) : formTipo === 'ccih' ? salvarRonda(true) : salvarBuscaNSP(true);
+}
+
 function onMudaContexto() {
   visitaSuja = true;
-  document.getElementById('v-sem-alt-nsp').style.display = 'none';
+  esconderSemAlt();
   renderNSPItens();
   atualizarScore();
 }
@@ -1108,7 +1222,8 @@ function dispAtual() {
 }
 
 function onMudaDisp(inicial) {
-  if (!inicial) { visitaSuja = true; document.getElementById('v-sem-alt').style.display = 'none'; }
+  if (!inicial) { visitaSuja = true; esconderSemAlt(); }
+  if (formTipo === 'visita') renderNSPItens();     // isolamento marcado agora mostra/esconde a sinalização
   const d = dispAtual();
   document.getElementById('wrap-svd').style.display = d.elim === 'SVD' ? '' : 'none';
   document.getElementById('wrap-cvc').style.display = d.cvc ? '' : 'none';
@@ -1134,7 +1249,7 @@ function aoClicarResposta(ev) {
   if (!item) return;
   ev.preventDefault();
   visitaSuja = true;
-  document.getElementById('v-sem-alt-nsp').style.display = 'none';
+  esconderSemAlt();
   const r = btn.dataset.r;
   item.querySelectorAll('.iras-radio-btn').forEach(x => { x.classList.remove('ativo'); x.setAttribute('aria-pressed', 'false'); });
   btn.classList.add('ativo'); btn.setAttribute('aria-pressed', 'true');
@@ -1255,7 +1370,13 @@ async function enviarNotifsPendentes(v) {
 
 function atualizarScore() {
   const el = document.getElementById('v-score');
-  if (formTipo === 'ccih') {
+  let extra = '';
+  if (formTipo === 'visita') {
+    const nsp = avaliarNSP(nspVisiveis(ctxVisita()), VIS.nsp);
+    const corNSP = nsp.pct === null ? '' : nsp.pct === 100 ? 'ok' : nsp.pct >= 80 ? 'medio' : 'ruim';
+    extra = `<span class="score-chip ${corNSP}">NSP: ${nsp.conformes}/${nsp.avaliados}${nsp.pct !== null ? ' (' + nsp.pct + '%)' : ''}${nsp.pendentes ? ` · ${nsp.pendentes} pend.` : ''}</span>`;
+  }
+  if (formTipo === 'ccih' || formTipo === 'visita') {
     const d = dispAtual(), chips = [];
     const dia = (rot, data) => { const n = diasDesde(data, visitaData); return rot + (n ? ' D' + n : ''); };
     if (d.elim === 'SVD') chips.push(dia('SVD', d.svdData));
@@ -1265,6 +1386,7 @@ function atualizarScore() {
     const isol = gRadio('v-isol');
     el.innerHTML = `<span class="score-chip ${chips.length ? 'medio' : 'ok'}">🧫 ${chips.length ? chips.join(' · ') : 'Sem dispositivo invasivo marcado'}</span>`
       + (isol && isol !== 'Não' ? `<span class="score-chip">🦠 ${esc(isol)}</span>` : '');
+    if (extra) el.innerHTML = extra + el.innerHTML;
     return;
   }
   const nsp = avaliarNSP(nspVisiveis(ctxVisita()), VIS.nsp);
@@ -1280,9 +1402,10 @@ function voltarPainel() {
   renderPainel();
 }
 
-function salvarVisita() { return formTipo === 'ccih' ? salvarRonda(false) : salvarBuscaNSP(); }
+function salvarVisita() { return formTipo === 'visita' ? salvarVisitaUnica(false) : formTipo === 'ccih' ? salvarRonda(false) : salvarBuscaNSP(); }
 
-function _baseDoc(l, b) {
+function _baseDoc(l, b, ex) {
+  if (ex === undefined) ex = visitaExistente;
   return {
     data: visitaData, bedId: visitaBedId, setor: b.setorId, grupo: b.grupo, leito: b.longo,
     internacaoId: l.internacaoId, pac: l.pac, adm: l.adm, procedencia: l.procedencia || '', hd: l.hd || '',
@@ -1290,7 +1413,7 @@ function _baseDoc(l, b) {
     notif: { itens: JSON.parse(JSON.stringify(NOTIFS)) },
     obs: gf('v-obs').trim(),
     autor: usuarioEmail, autorNome: perfil ? perfil.nome : '',
-    criadoEm: visitaExistente ? (visitaExistente.criadoEm || visitaExistente.salvoEm) : agoraISO(), salvoEm: agoraISO()
+    criadoEm: ex ? (ex.criadoEm || ex.salvoEm) : agoraISO(), salvoEm: agoraISO()
   };
 }
 
@@ -1343,20 +1466,29 @@ async function salvarRonda(semAlteracoes) {
   await _gravarRegistro(doc, novoLeito, 'ronda CCIH');
 }
 
-async function _gravarRegistro(doc, novoLeito, nome) {
-  const col = colecaoDe(doc);
+async function _gravarRegistro(doc, novoLeito, nome) { return _gravarDocs([doc], novoLeito, nome); }
+
+async function _gravarDocs(docs, novoLeito, nome) {
   const btn = document.getElementById('btn-salvar-visita');
   btn.disabled = true;
   showLoading('Salvando ' + nome + '...');
   try {
-    const r = await Store.set(col, doc.id, doc);
-    if (novoLeito) { await Store.set('nsp_leitos', doc.bedId, novoLeito); LEITOS[doc.bedId] = novoLeito; }
-    if (doc.tipo === 'ccih') { if (doc.data === dataRef) RONDAS = RONDAS.filter(v => v.id !== doc.id).concat([doc]); }
-    else VISITAS = VISITAS.filter(v => v.id !== doc.id).concat([doc]);
-    apsEnfileirar(doc.tipo === 'ccih' ? { action: 'nsp_ronda', registro: linhaRonda(doc) } : { action: 'nsp_visita', registro: linhaPlanilha(doc) });
+    let r = '';
+    for (const doc of docs) {
+      const x = await Store.set(colecaoDe(doc), doc.id, doc);
+      if (x === 'pendente') r = 'pendente';
+    }
+    const bedId = docs[0].bedId;
+    if (novoLeito) { await Store.set('nsp_leitos', bedId, novoLeito); LEITOS[bedId] = novoLeito; }
+    docs.forEach(doc => {
+      if (doc.tipo === 'ccih') { if (doc.data === dataRef) RONDAS = RONDAS.filter(v => v.id !== doc.id).concat([doc]); }
+      else VISITAS = VISITAS.filter(v => v.id !== doc.id).concat([doc]);
+      apsEnfileirar(doc.tipo === 'ccih' ? { action: 'nsp_ronda', registro: linhaRonda(doc) } : { action: 'nsp_visita', registro: linhaPlanilha(doc) });
+    });
     visitaSuja = false;
     let msgNotif = '';
-    if (doc.notif.itens.some(n => !n.enviada)) {
+    for (const doc of docs) {
+      if (!doc.notif.itens.some(n => !n.enviada)) continue;
       showLoading('Enviando notificações ao NSP...');
       const rn = await enviarNotifsPendentes(doc);
       if (rn.enviadas) msgNotif += ` · ${rn.enviadas} notificação(ões) enviada(s) ao NSP`;
@@ -1534,7 +1666,7 @@ function irIndicadores() {
   const sel = document.getElementById('ind-setor');
   if (!sel.options.length) sel.innerHTML = '<option value="todos">Todos</option>' + CFG.SETORES.map(s => `<option value="${s.id}">${esc(s.nome)}</option>`).join('');
   if (!gf('ind-de')) { sf('ind-de', addDias(hojeISO(), -29)); sf('ind-ate', hojeISO()); }
-  indTipo = modoPainel;
+  indTipo = modoPainel === 'ccih' ? 'ccih' : 'nsp';
   mostrarTela('t-indicadores');
   renderIndicadores();
 }
