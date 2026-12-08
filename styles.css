@@ -375,3 +375,4 @@ textarea{width:100%;resize:vertical;min-height:80px;line-height:1.6;padding:8px 
 .hm-rodape .btn-row{width:100%;flex-wrap:nowrap}
 #hmp-conteudo .ind-bar{grid-template-columns:minmax(110px,1fr) minmax(90px,1.2fr) 40px}
 #hmp-conteudo{display:flex;flex-direction:column;gap:12px}
+.iras-item .nsp-det{width:100%;margin-top:6px;padding:8px 10px;border:1.5px solid #f5b7b1;border-radius:8px;font-size:.88rem;background:#fff}

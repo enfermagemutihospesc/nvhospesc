@@ -969,7 +969,7 @@ function avaliarNSP(itens, respostas) {
 // ════════════════════════════════════════════════════════════════════════════
 let visitaBedId = null, visitaExistente = null, visitaData = null, visitaSuja = false;
 let formTipo = 'nsp';
-const VIS = { nsp: {} };
+const VIS = { nsp: {}, nspDet: {} };   // nspDet: texto dos itens com "detalhe" (ex.: qual equipo)
 
 function colecaoDe(doc) { return doc && doc.tipo === 'ccih' ? 'ccih_rondas' : 'nsp_visitas'; }
 
@@ -1015,6 +1015,7 @@ function abrirFormulario(bedId, tipo) {
   } else {
     setRadio('v-alergia', ex ? ex.alergia : l.alergia);
     VIS.nsp = { ...((ex && ex.nsp) || (l.ultimaVisita && l.ultimaVisita.nsp) || {}) };
+    VIS.nspDet = { ...((ex && ex.nsp ? ex.nspDet : (l.ultimaVisita && l.ultimaVisita.nspDet)) || {}) };
     renderIsolInfo();
     renderNSPItens();
     renderSemAlteracoesNSP(ex, l);
@@ -1051,6 +1052,7 @@ function abrirVisitaUnica(bedId) {
   // NSP
   setRadio('v-alergia', exN ? exN.alergia : l.alergia);
   VIS.nsp = { ...((exN && exN.nsp) || (uN && uN.nsp) || {}) };
+  VIS.nspDet = { ...((exN && exN.nsp ? exN.nspDet : (uN && uN.nspDet)) || {}) };
   // CCIH
   preencherDisp(exR ? (exR.disp || {}) : (l.disp || {}));
   setRadio('v-isol', exR ? exR.isolamento : (l.isolamento || ''));
@@ -1088,6 +1090,7 @@ async function salvarVisitaUnica(semAlteracoes) {
   if (!gf('v-enf').trim()) faltando.push('enfermeiro(a) do plantão');
   if (!alergia) faltando.push('alergia');
   if (sc.pendentes) faltando.push(`${sc.pendentes} item(ns) de segurança`);
+  nspDetFaltando(nsp).forEach(x => faltando.push(x));
   if (!isolamento) faltando.push('isolamento');
   if (!disp.elim) faltando.push('eliminação/SVD');
   if (disp.cvc === null) faltando.push('CVC');
@@ -1101,12 +1104,12 @@ async function salvarVisitaUnica(semAlteracoes) {
 
   const parcial = faltando.length > 0, id = visitaData + '_' + l.internacaoId;
   const docN = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b, visitaExistente),
-                 alergia, isolamento: isolamento || l.isolamento || '', nsp, scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial };
+                 alergia, isolamento: isolamento || l.isolamento || '', nsp, nspDet: nspDetSalvar(nsp), scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial };
   const docR = { id, tipo: 'ccih', ..._baseDoc(l, b, visitaExRonda), notif: { itens: [] }, isolamento, disp, semAlteracoes: !!semAlteracoes, parcial };
   const quem = { por: usuarioEmail, porNome: perfil ? perfil.nome : '', enfermeiro: docN.enfermeiro || '' };
   const novoLeito = { ...l };
   if (!l.ultimaVisita || visitaData >= l.ultimaVisita.data)
-    Object.assign(novoLeito, { alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, ...quem } });
+    Object.assign(novoLeito, { alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, nspDet: docN.nspDet, ...quem } });
   if (!l.ultimaRonda || visitaData >= l.ultimaRonda.data)
     Object.assign(novoLeito, { isolamento, disp, ultimaRonda: { data: visitaData, ...quem } });
   await _gravarDocs([docN, docR], novoLeito, 'visita');
@@ -1190,9 +1193,20 @@ function renderNSPItens() {
     const opcoes = it.tipo === 'cnc_na' ? [...OPC_CNC, OPC_NA] : OPC_CNC;
     html += `<div class="iras-item${classeNSP(r)}" data-nsp="${it.id}">
       <div class="iras-item-texto">${esc(it.texto)}</div>
-      <div class="iras-radios">${botoesResposta(opcoes, r)}${r === 'NC' ? `<button type="button" class="btn-mini btn-mini-nsp btn-notificar" data-notificar="${it.id}">⚠ Notificar</button>` : ''}</div></div>`;
+      <div class="iras-radios">${botoesResposta(opcoes, r)}${r === 'NC' ? `<button type="button" class="btn-mini btn-mini-nsp btn-notificar" data-notificar="${it.id}">⚠ Notificar</button>` : ''}</div>
+      ${r === 'NC' && it.detalhe ? `<input type="text" class="nsp-det uc-live" data-det="${it.id}" placeholder="${esc(it.detalhe)}" value="${esc(VIS.nspDet[it.id] || '')}">` : ''}</div>`;
   });
   document.getElementById('v-nsp-itens').innerHTML = html;
+}
+
+// Texto dos itens com "detalhe" marcados como Não conforme (o resto é descartado)
+function nspDetSalvar(nsp) {
+  const out = {};
+  CFG.NSP_ITENS.forEach(it => { if (it.detalhe && nsp[it.id] === 'NC' && (VIS.nspDet[it.id] || '').trim()) out[it.id] = VIS.nspDet[it.id].trim(); });
+  return out;
+}
+function nspDetFaltando(nsp) {
+  return CFG.NSP_ITENS.filter(it => it.detalhe && nsp[it.id] === 'NC' && !(VIS.nspDet[it.id] || '').trim()).map(it => it.falta || 'detalhe de "' + it.texto + '"');
 }
 
 function esconderSemAlt() {
@@ -1262,6 +1276,15 @@ function aoClicarResposta(ev) {
     const radios = item.querySelector('.iras-radios'), bn = radios.querySelector('[data-notificar]');
     if (r === 'NC' && !bn) radios.insertAdjacentHTML('beforeend', `<button type="button" class="btn-mini btn-mini-nsp btn-notificar" data-notificar="${item.dataset.nsp}">⚠ Notificar</button>`);
     if (r !== 'NC' && bn) bn.remove();
+    // item com "detalhe" (ex.: equipos): campo de texto só no Não conforme
+    const it = CFG.NSP_ITENS.find(x => x.id === item.dataset.nsp), det = item.querySelector('[data-det]');
+    if (it && it.detalhe) {
+      if (r === 'NC' && !det) {
+        item.insertAdjacentHTML('beforeend', `<input type="text" class="nsp-det uc-live" data-det="${it.id}" placeholder="${esc(it.detalhe)}" value="${esc(VIS.nspDet[it.id] || '')}">`);
+        item.querySelector('[data-det]').focus();
+      }
+      if (r !== 'NC' && det) det.remove();
+    }
   }
   atualizarScore();
 }
@@ -1431,15 +1454,16 @@ async function salvarBuscaNSP(semAlteracoes) {
   if (!gf('v-enf').trim()) faltando.push('enfermeiro(a) do plantão');
   if (!alergia) faltando.push('alergia');
   if (sc.pendentes) faltando.push(`${sc.pendentes} item(ns) de segurança`);
+  nspDetFaltando(nsp).forEach(x => faltando.push(x));
   const errosNotif = validarNotifs();
   if (errosNotif.length) { toast(errosNotif[0], true); document.getElementById('v-notifs').scrollIntoView({ behavior: 'smooth' }); return; }
   if (faltando.length && !confirm('Ainda falta preencher:\n• ' + faltando.join('\n• ') + '\n\nSalvar como visita PARCIAL?')) return;
 
   const id = visitaData + '_' + l.internacaoId;
   const doc = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b),
-                alergia, isolamento: l.isolamento || '', nsp, scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial: faltando.length > 0 };
+                alergia, isolamento: l.isolamento || '', nsp, nspDet: nspDetSalvar(nsp), scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial: faltando.length > 0 };
   const novoLeito = (!l.ultimaVisita || visitaData >= l.ultimaVisita.data)
-    ? { ...l, alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, enfermeiro: doc.enfermeiro || '',
+    ? { ...l, alergia, ultimaVisita: { data: visitaData, pctNSP: sc.pct, nc: sc.naoConformes, nsp, nspDet: doc.nspDet, enfermeiro: doc.enfermeiro || '',
                                        por: usuarioEmail, porNome: perfil ? perfil.nome : '' } } : null;
   await _gravarRegistro(doc, novoLeito, 'busca ativa');
 }
@@ -1520,7 +1544,10 @@ function _colsNotif(v) {
 function linhaPlanilha(v) {
   const s = (v.scores && v.scores.nsp) || {};
   const L = { ..._colsIdent(v), semana: 'Semana de ' + fmtD(semanaDe(v.data).ini), frequencia: v.frequencia || 'semanal', alergia: v.alergia, isolamento_ccih: v.isolamento };
-  CFG.NSP_ITENS.forEach(it => { L['nsp_' + it.id] = ({ C: 'Conforme', NC: 'Não conforme', NA: 'N/A' })[v.nsp && v.nsp[it.id]] || ''; });
+  CFG.NSP_ITENS.forEach(it => {
+    L['nsp_' + it.id] = ({ C: 'Conforme', NC: 'Não conforme', NA: 'N/A' })[v.nsp && v.nsp[it.id]] || '';
+    if (it.detalhe) L['nsp_' + it.id + '_qual'] = (v.nspDet && v.nspDet[it.id]) || '';
+  });
   Object.assign(L, { nsp_conformes: nv(s.conformes), nsp_nao_conformes: nv(s.naoConformes), nsp_conformidade_pct: nv(s.pct) },
     _colsNotif(v), { observacoes: v.obs || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', visita_parcial: v.parcial ? 'Sim' : 'Não', visitador: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm) });
   return L;
@@ -2202,6 +2229,10 @@ function ligarEventos() {
     setorAtivo = b.dataset.setor; renderPainel();
   });
   document.getElementById('v-nsp-itens').addEventListener('click', aoClicarResposta);
+  document.getElementById('v-nsp-itens').addEventListener('input', ev => {
+    const el = ev.target.closest('[data-det]'); if (!el) return;
+    VIS.nspDet[el.dataset.det] = el.value; visitaSuja = true; esconderSemAlt();
+  });
   const vn = document.getElementById('v-notifs');
   vn.addEventListener('input', aoEditarNotif);
   vn.addEventListener('change', aoEditarNotif);
