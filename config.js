@@ -114,7 +114,7 @@
       { id: 'grades',           grupo: 'Prevenção de quedas',       texto: 'Grades elevadas / leito na posição mais baixa', tipo: 'cnc_na', notif: 'Falha de processo' },
       { id: 'lpp',              grupo: 'Prevenção de LPP',          texto: 'Medidas de prevenção de LPP (mudança de decúbito, superfície de suporte)', tipo: 'cnc_na', notif: 'Falha de processo' },
       { id: 'infusao_rotulo',   grupo: 'Medicação segura',          texto: 'Soluções/medicamentos em infusão com rótulo de identificação', tipo: 'cnc_na', notif: 'Falha na cadeia medicamentosa' },
-      { id: 'equipos',          grupo: 'Medicação segura',          texto: 'Equipos', tipo: 'cnc', notif: 'Falha de processo',
+      { id: 'equipos',          grupo: 'Medicação segura',          texto: 'Equipos', tipo: 'cnc_na', notif: 'Falha de processo',
         detalhe: 'Qual equipo não está conforme? (ex.: equipo de soro sem data de troca)', falta: 'qual equipo está não conforme' },   // "detalhe": campo de texto que abre no Não conforme
       { id: 'alcool_gel',       grupo: 'Higiene das mãos',          texto: 'Preparação alcoólica disponível no ponto de assistência', tipo: 'cnc', notif: 'Falta de material ou medicamento' }
     ],
