@@ -10,6 +10,7 @@ rules_version = '2';
 //   ronda__<data>_<internação> (ronda CCIH)  ocup__<data> (pacientes do dia)
 //   pdia__<data> (pacientes-dia oficial, censo das 17h – gravado pelo Apps Script com o usuário robô)
 //   mov__<id>         config__censo
+//   hm__<data>_<sessão> (observação de higiene das mãos)
 // ════════════════════════════════════════════════════════════════════════════
 service cloud.firestore {
   match /databases/{database}/documents {

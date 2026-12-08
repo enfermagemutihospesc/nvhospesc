@@ -5,8 +5,8 @@
 // dos arquivos do app.
 // Ao publicar uma versão nova, troque VERSAO para forçar a atualização.
 // ════════════════════════════════════════════════════════════════════════════
-const VERSAO = 'nsp-2026-12-08a';
-const APP = ['./', 'index.html', 'styles.css', 'config.js', 'censo-core.js', 'app.js', 'logo.png', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const VERSAO = 'nsp-2026-12-08b';
+const APP = ['./', 'index.html', 'styles.css', 'config.js', 'censo-core.js', 'app.js', 'hm.js', 'logo.png', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const CDN = [
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js',

@@ -18,7 +18,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261208a">
+<link rel="stylesheet" href="styles.css?v=20261208b">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -111,6 +111,7 @@
       <button class="btn btn-sm btn-censo" onclick="abrirImportarCenso()">📥 Importar censo</button>
       <button class="btn btn-sm btn-sec" onclick="irIndicadores()">📈 Indicadores</button>
       <button class="btn btn-sm btn-nsp" onclick="abrirFormularioNSP()">🛡 Notificação NSP</button>
+      <button class="btn btn-sm btn-hm" onclick="irHM()">🧼 Higiene das mãos</button>
       <button class="btn btn-sm btn-sec so-admin" onclick="abrirUsuarios()">👥 Usuários</button>
       <button class="btn btn-sm btn-sec" id="btn-exp-notif" style="display:none;" onclick="abrirExportNotif()">📤 Exportar notificações</button>
       <button class="btn btn-sm btn-sec so-nuvem" onclick="abrirTrocaSenha()">🔑 Trocar senha</button>
@@ -311,6 +312,99 @@
   </div>
 </div>
 
+<!-- ═════════════ HIGIENE DAS MÃOS: SESSÃO DE OBSERVAÇÃO ═════════════ -->
+<div id="t-hm" class="tela">
+  <div class="app-header hm-header">
+    <div><h2 id="hm-titulo">🧼 Observação de higiene das mãos</h2><small id="hm-sub">Nova sessão</small></div>
+    <div class="header-right"><span class="badge-user" onclick="sairHM()">← Leitos</span></div>
+  </div>
+
+  <!-- 1. Nova sessão -->
+  <div class="card hm-view" id="hm-v-ini">
+    <div class="hm-bloco"><span class="hm-rot">Setor</span><div class="hm-opcoes hm-2col" id="hm-setores"></div></div>
+    <div class="hm-bloco"><span class="hm-rot">Turno</span><div class="hm-opcoes hm-2col" id="hm-turnos"></div></div>
+    <div class="hm-obs"><small>Observador (do login)</small><b id="hm-observador">–</b></div>
+    <p class="hint">⏱ Sessão de cerca de 20 minutos, observando até 3 profissionais ao mesmo tempo (metodologia OMS/Anvisa). Funciona sem internet: tudo fica no aparelho e é enviado depois.</p>
+    <div class="hm-ultimas" id="hm-pend"></div>
+    <div class="btn-row">
+      <button class="btn btn-sec" onclick="irHMPainel()">📊 Painel</button>
+      <button class="btn btn-pri hm-grande" onclick="hmIniciar()">Iniciar sessão</button>
+    </div>
+  </div>
+
+  <!-- 2. Sessão em andamento -->
+  <div class="hm-view" id="hm-v-ses" style="display:none;">
+    <div class="hm-topo">
+      <div class="hm-tempo-l"><b id="hm-tempo">00:00</b><small>de <span id="hm-dur">20:00</span></small></div>
+      <div class="hm-barra"><div id="hm-barra-fill"></div></div>
+      <div class="resumo-chips"><span class="rchip" id="hm-cont-op">0 oportunidades</span><span class="rchip rchip-ok" id="hm-cont-hm">0 com higiene</span></div>
+    </div>
+    <div id="hm-profs" class="hm-profs"></div>
+    <button class="btn btn-sec hm-add" id="hm-btn-add" onclick="abrirModal('modal-hm-prof')">+ Adicionar profissional (categoria)</button>
+    <div class="visita-rodape hm-rodape">
+      <div class="btn-row">
+        <button class="btn btn-sec" onclick="hmDesfazer()">↶ Desfazer último</button>
+        <button class="btn btn-pri" onclick="hmEncerrar()">Encerrar sessão</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Resumo -->
+  <div class="card hm-view" id="hm-v-res" style="display:none;">
+    <div id="hm-resumo"></div>
+    <div class="btn-row">
+      <button class="btn btn-sec" onclick="irHMPainel()">📊 Ver painel</button>
+      <button class="btn btn-pri" onclick="hmNova()">Nova sessão</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═════════════ HIGIENE DAS MÃOS: PAINEL ═════════════ -->
+<div id="t-hm-painel" class="tela tela-larga">
+  <div class="app-header hm-header" style="border-radius:var(--r) var(--r) 0 0;">
+    <div><h2>📊 Painel de higiene das mãos</h2><small>Observação direta · meta OMS/Anvisa</small></div>
+    <div class="header-right"><span class="badge-user" onclick="irHM()">← Sessão</span></div>
+  </div>
+  <div class="painel-corpo">
+    <div class="ind-filtros">
+      <div class="ind-filtro-g">
+        <label for="hmp-periodo">Período</label>
+        <select id="hmp-periodo" onchange="renderHMPainel()">
+          <option value="mes">Este mês</option>
+          <option value="mes_ant">Mês passado</option>
+          <option value="tri">Este trimestre</option>
+        </select>
+      </div>
+      <button class="btn btn-pri btn-sm" onclick="renderHMPainel()">🔄 Atualizar</button>
+    </div>
+    <div id="hmp-conteudo"><div class="ind-vazio">Carregando…</div></div>
+  </div>
+</div>
+
+<!-- ═════════════ MODAIS DA HIGIENE DAS MÃOS ═════════════ -->
+<div class="overlay hm-sheet" id="modal-hm-reg">
+  <div class="modal">
+    <div class="modal-header hm-header"><h3 id="hm-reg-tit">Registrar oportunidade</h3><button class="modal-close" onclick="fecharModal('modal-hm-reg')" aria-label="Fechar">✕</button></div>
+    <div class="modal-body">
+      <span class="hm-rot">1. Momento(s) – pode marcar mais de um</span>
+      <div class="hm-momentos" id="hm-momentos"></div>
+      <span class="hm-rot">2. Ação – toque para salvar</span>
+      <div class="hm-acoes" id="hm-acoes"></div>
+      <p class="hint" style="text-align:center;">Salvo no aparelho na hora · dá para desfazer na tela da sessão</p>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="modal-hm-prof">
+  <div class="modal">
+    <div class="modal-header hm-header"><h3>Adicionar profissional</h3><button class="modal-close" onclick="fecharModal('modal-hm-prof')" aria-label="Fechar">✕</button></div>
+    <div class="modal-body">
+      <p class="hint">Só a categoria: o nome do profissional não é registrado.</p>
+      <div class="hm-opcoes hm-2col" id="hm-categorias"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ═════════════ USUÁRIOS (admin) ═════════════ -->
 <div id="t-usuarios" class="tela">
   <div class="app-header" style="border-radius:var(--r) var(--r) 0 0;">
@@ -450,8 +544,9 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261208a"></script>
-<script defer src="censo-core.js?v=20261208a"></script>
-<script defer src="app.js?v=20261208a"></script>
+<script defer src="config.js?v=20261208b"></script>
+<script defer src="censo-core.js?v=20261208b"></script>
+<script defer src="app.js?v=20261208b"></script>
+<script defer src="hm.js?v=20261208b"></script>
 </body>
 </html>

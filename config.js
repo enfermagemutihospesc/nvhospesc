@@ -117,6 +117,29 @@
       { id: 'alcool_gel',       grupo: 'Higiene das mãos',          texto: 'Preparação alcoólica disponível no ponto de assistência', tipo: 'cnc', notif: 'Falta de material ou medicamento' }
     ],
 
+    // ── OBSERVAÇÃO DE HIGIENE DAS MÃOS (módulo 🧼) ───────────────────────────
+    // Sessão de observação direta (metodologia OMS/Anvisa): ~20 min, até 3
+    // profissionais ao mesmo tempo, identificados só pela categoria.
+    // Cada oportunidade vira UMA LINHA na planilha de respostas
+    // "Observação de Higiene de Mãos - CM (respostas)" (ID em HigieneMaos.gs).
+    // Os textos abaixo são os MESMOS do Google Forms, para a planilha ficar igual.
+    HM: {
+      DURACAO_MIN: 20,          // tempo sugerido da sessão (só avisa, não encerra)
+      MAX_PROFISSIONAIS: 3,     // profissionais observados ao mesmo tempo
+      META_POR_SETOR: 200,      // oportunidades por setor e período (OMS/Anvisa)
+      SETORES: ['Pronto Socorro', 'Clínica Médica Térreo', 'Clínica Médica 1º andar', 'Unidade de Terapia Intensiva', 'Outro'],
+      TURNOS: ['Diurno', 'Noturno'],
+      CATEGORIAS: ['Enfermeiro', 'Técnico de enfermagem', 'Médico', 'Fisioterapeuta', 'Dentista', 'Nutricionista', 'Outro'],
+      MOMENTOS: [
+        'Antes do contato com o paciente',
+        'Antes da realização de procedimento limpo/asséptico',
+        'Após risco de exposição a fluidos corporais',
+        'Após contato com o paciente',
+        'Após contato com áreas próximas ao paciente'
+      ],
+      ACOES: ['Álcool', 'Água e sabão', 'Não realizada']
+    },
+
     // ── NOTIFICAÇÕES (mesmas opções do formulário do NSP) ────────────────────
     // Cada notificação registrada na busca ativa vira UMA LINHA na planilha de
     // respostas do formulário "Notificação - Núcleo de Segurança do Paciente"

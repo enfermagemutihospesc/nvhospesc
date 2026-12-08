@@ -7,6 +7,7 @@
  *  - nsp_ronda     → grava/atualiza cada ronda CCIH na aba RONDA_CCIH (uma linha por paciente/dia)
  *  - nsp_movimento → registra admissões, saídas, transferências e bloqueios na aba MOVIMENTOS
  *  - nsp_censo     → lê a aba CENSO da planilha do NIR e devolve ao app (importação direta)
+ *  - nsp_hm        → grava cada oportunidade da observação de higiene das mãos (HigieneMaos.gs)
  *  - nsp_notificacao → grava cada notificação como UMA LINHA na planilha de respostas do
  *                      formulário "Notificação - Núcleo de Segurança do Paciente"
  *
@@ -79,6 +80,7 @@ function doPost(e) {
       case 'nsp_movimento': return _json(_registrarMovimento(req.registro, email));
       case 'nsp_censo':     return _json(_lerCenso());
       case 'nsp_notificacao': return _json(_gravarNotificacoes(req.itens || [], email));
+      case 'nsp_hm':        return _json(_gravarHigieneMaos(req.itens || [], email));   // HigieneMaos.gs
       default:              return _json({ status: 'erro', msg: 'Ação desconhecida: ' + req.action });
     }
   } catch (err) {

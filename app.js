@@ -107,7 +107,8 @@ function msgErro(e) {
 // indica 'ok' ou 'pendente'.
 const TIPOS = {
   usuarios_nsp: 'usuario', nsp_leitos: 'leito', nsp_visitas: 'visita',
-  nsp_movimentos: 'mov', nsp_config: 'config', ccih_rondas: 'ronda', nsp_ocupacao: 'ocup', nsp_pacdia: 'pdia'
+  nsp_movimentos: 'mov', nsp_config: 'config', ccih_rondas: 'ronda', nsp_ocupacao: 'ocup', nsp_pacdia: 'pdia',
+  hm_sessoes: 'hm'
 };
 function _docId(col, id) { return TIPOS[col] + '__' + id; }
 function _ref(col, id) { return db.collection(CFG.COLECAO).doc(_docId(col, id)); }

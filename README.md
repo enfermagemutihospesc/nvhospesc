@@ -84,6 +84,7 @@ O script baixa `config.js` e `censo-core.js` do próprio app: a regra é **a mes
 | `ocup__<data>` | Pacientes vistos no painel no dia (estimativa de pacientes-dia nos dias sem `pdia__`) |
 | `mov__<data>_<id>` | Histórico de admissões, saídas, transferências e bloqueios (não pode ser apagado) |
 | `config__censo` | Último censo importado (só nome, admissão, procedência, HD, O₂ e isolamento) |
+| `hm__<data>_<sessão>` | Sessão de observação de higiene das mãos (setor, turno, observador, categorias e oportunidades; sem nome de profissional) |
 
 Idade, sexo, data de nascimento, CNS, CPF e evolução clínica **não são guardados**.
 
@@ -104,6 +105,23 @@ O painel tem uma chave **🛡 Busca ativa NSP | 🧫 Ronda CCIH**. Cada modo mos
 - **Dia sem ronda:** cada paciente presente nos pacientes-dia **herda isolamento e dispositivos da última ronda dele** (até 60 dias antes do período). Paciente sem nenhuma ronda anterior entra sem dispositivo. A tela mostra quantos pacientes-dia foram herdados. O check-list de inserção usa só rondas de verdade. O censo das 17h guarda quem estava internado (`pacientes` em `pdia__`), para essa herança funcionar.
 - **Visita única** (`VISITA_UNICA: true` no `config.js`): o painel tem uma lista só e o leito abre **um formulário com as duas partes** (CCIH primeiro – isolamento e dispositivos –, depois NSP – segurança do paciente). Um botão salva as duas; o "Sem alterações" do topo salva a visita inteira. Por baixo continuam dois registros (`visita__` e `ronda__`), então indicadores, planilhas e PDF não mudam. Notificações ficam no registro da busca ativa. O leito só fica verde com as duas partes feitas; com uma só aparece "COMPLETAR VISITA (falta …)". Com `false`, volta a chave NSP | CCIH.
 - **Formulários herdam o último registro:** a busca ativa NSP e a ronda CCIH novas já abrem com as respostas, dispositivos e enfermeiro(a) do último registro do paciente, com o botão **"Sem alterações"** para salvar com um toque depois de conferir no leito. A cobertura da busca ativa NSP = buscas ativas ÷ pacientes-dia.
+
+## Observação de higiene das mãos (🧼)
+
+Botão **🧼 Higiene das mãos** no painel. Segue a observação direta da OMS/Anvisa: sessões de cerca de 20 minutos, até 3 profissionais ao mesmo tempo, identificados **só pela categoria** (A, B, C…).
+
+1. **Nova sessão:** setor e turno (Diurno/Noturno); o observador vem do login.
+2. **Sessão:** um cartão por profissional, cronômetro de 20 min (só avisa, não encerra). Tocar em **+ Oportunidade** → marcar o(s) momento(s) → tocar na ação (Álcool, Água e sabão, Não realizada): salva na hora. **Desfazer último** corrige erro. O ✕ tira o profissional da tela e libera a vaga (o que já foi registrado continua).
+3. **Encerrar:** resumo da sessão e envio para a planilha.
+4. **📊 Painel:** adesão do mês, do mês passado ou do trimestre; progresso da meta de **200 oportunidades por setor**; adesão por setor, categoria (menos de 10 obs. = "amostra pequena"), momento e ação. Mostra só o que foi registrado pelo app.
+
+**Planilha:** cada oportunidade vira **uma linha** na aba `Respostas ao formulário 1` da planilha "Observação de Higiene de Mãos - CM (respostas)" (a mesma do Google Forms), nas colunas do formulário: Carimbo, Categoria, Oportunidades observadas, Material utilizado, Setor, Turno. Uma oportunidade com mais de um momento vai com os momentos separados por `; `. O Apps Script cria no fim do cabeçalho as colunas extras do app: ID da oportunidade, ID da sessão, Profissional na sessão, Observador, Início e Fim da sessão, Origem. Nada é gravado duas vezes.
+
+**Offline:** a sessão em andamento fica no aparelho, mesmo se o app for fechado. Ao encerrar, a sessão vai para o Firestore (`hm__<data>_<id>`) e para uma fila própria de envio; ela só sai da fila quando a planilha confirma (reenvio ao reconectar, ao abrir o módulo e a cada 2 min).
+
+**Apps Script (uma vez):** no editor do Apps Script, **＋ → Script**, nome `HigieneMaos`, cole `apps-script/HigieneMaos.gs`. No `Code.gs`, dentro do `switch` do `doPost`, acrescente a linha `case 'nsp_hm': return _json(_gravarHigieneMaos(req.itens || [], email));`. Depois **Implantar → Gerenciar implantações → ✏️ → Versão: Nova versão → Implantar** (a URL `/exec` não muda). A conta que publica o script precisa ter acesso de edição à planilha de higiene das mãos.
+
+Textos de setores, categorias, momentos e ações: bloco `HM` do `config.js` (iguais aos do Google Forms).
 
 ## Exportar notificações (administrador)
 
