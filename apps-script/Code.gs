@@ -255,7 +255,7 @@ function censoAutomatico(soSimular) {
     });
     docs['config__censo'] = _comTipo({
       fonte: 'Drive – automático ' + Utilities.formatDate(new Date(), A.tz, 'HH:mm') + (lido.nome ? ' – ' + lido.nome : ''),
-      importadoEm: A.agora, importadoPor: A.email, leitos: p.leitos, naoMapeados: p.naoMapeados,
+      importadoEm: A.agora, importadoPor: A.email, leitos: A.core.deduplicar(p.leitos, leitosApp, A.beds), naoMapeados: p.naoMapeados,
       resumo: resumo, alerta: plano.alerta || '', automatico: true
     }, 'config');
     _fsGravar(A, docs);
@@ -278,10 +278,11 @@ function pacientesDiaAutomatico() {
     const lido = _lerCenso();
     if (lido.status !== 'ok') throw new Error(lido.msg);
     const p = A.core.parse(lido.linhas, A.cfg.SETORES);
-    const c = A.core.contar(p.leitos, A.beds);
     const atuais = _fsLer(A, A.beds.map(function (b) { return 'leito__' + b.id; }));
     const leitosApp = {};
     A.beds.forEach(function (b) { if (atuais['leito__' + b.id]) leitosApp[b.id] = atuais['leito__' + b.id]; });
+    // paciente em dois leitos (reserva do NIR) conta uma vez só, no leito onde está no app
+    const c = A.core.contar(p.leitos, A.beds, leitosApp);
     const hora = Utilities.formatDate(new Date(), A.tz, 'HH:mm');
     // pacientes: quem estava internado às 17h (por internação) – o app usa para herdar os
     // dispositivos da última ronda de quem ficou sem ronda no dia

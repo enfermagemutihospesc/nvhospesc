@@ -70,6 +70,7 @@ O script baixa `config.js` e `censo-core.js` do próprio app: a regra é **a mes
 - paciente que aparece em **outro leito** → **transferência interna**: mantém a internação, então a ronda CCIH e a busca ativa NSP já feitas continuam valendo e os dispositivos vão junto;
 - paciente que **sumiu** do censo → **saída automática** (registrada em `mov__` e na aba MOVIMENTOS);
 - paciente novo → admissão; bloqueios e liberações seguem o censo; leito sem linha no censo não é tocado;
+- **paciente em dois leitos** (o NIR "reserva" o leito de destino): conta e fica **um só**. Vale o leito onde ele já está no app com a visita mais recente; sem isso, o que está no app; sem isso, o primeiro do censo. O outro vira **reserva** (cartão mostra "🔖 Reservado pelo NIR para …"), não é admitido nem entra nos pacientes-dia. Se o paciente já tinha sido admitido nos dois leitos, a cópia sem visita recebe saída ("Duplicado no censo"). Nos pacientes-dia já gravados, o app também desconta o duplicado e usa o setor onde a ronda foi feita;
 - **trava:** se o censo reconhecer menos da metade dos leitos ou mandar dar saída a mais da metade dos pacientes, **nada é aplicado**, aparece um aviso ⚠ no painel e (se configurado) sai um e-mail. Um administrador pode aplicar pelo 📥 depois de conferir.
 
 ## Dados (coleção única `busca_ativa_nsp`)

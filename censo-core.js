@@ -118,8 +118,57 @@ var CensoCore = (function () {
     return { leitos: leitos, naoMapeados: naoMapeados.filter(function (x) { if (vistos[x]) return false; vistos[x] = 1; return true; }) };
   }
 
+  // ── Paciente em dois leitos (o NIR "reserva" o leito de destino) ─────────
+  // Mesmo nome (e mesma admissão, quando as duas têm data) em mais de um leito:
+  // fica UM só. Vale o leito onde o paciente já está no app com a visita mais
+  // recente; sem isso, o que estiver no app; sem isso, o primeiro do censo.
+  // Os outros viram "reserva": sem paciente (não contam nem são admitidos).
+  function ultimaVisitaDe(l) {
+    if (!l) return '';
+    var a = (l.ultimaRonda && l.ultimaRonda.data) || '', b = (l.ultimaVisita && l.ultimaVisita.data) || '';
+    return a > b ? a : b;
+  }
+  function deduplicar(censoLeitos, leitosApp, beds) {
+    var A = leitosApp || {}, out = {}, grupos = {}, ordem = {};
+    beds.forEach(function (b, i) { ordem[b.id] = i; });
+    Object.keys(censoLeitos).forEach(function (id) {
+      out[id] = censoLeitos[id];
+      var ce = censoLeitos[id];
+      if (!ce || !ce.presente || !norm(ce.pac)) return;
+      var k = norm(ce.pac);
+      (grupos[k] = grupos[k] || []).push(id);
+    });
+    Object.keys(grupos).forEach(function (k) {
+      var ids = grupos[k];
+      if (ids.length < 2) return;
+      // datas de admissão diferentes → pessoas diferentes com o mesmo nome
+      var adms = ids.map(function (id) { return censoLeitos[id].adm; }).filter(Boolean);
+      if (adms.length === ids.length && adms.some(function (a) { return a !== adms[0]; })) return;
+      var nota = function (id) {
+        var l = A[id], noApp = l && l.ocupado && norm(l.pac) === k;
+        return [noApp ? 1 : 0, noApp ? ultimaVisitaDe(l) : '', -(ordem[id] === undefined ? 999 : ordem[id])];
+      };
+      var fica = ids.slice().sort(function (x, y) {
+        var a = nota(x), b = nota(y);
+        if (a[0] !== b[0]) return b[0] - a[0];
+        if (a[1] !== b[1]) return a[1] < b[1] ? 1 : -1;
+        return b[2] - a[2];
+      })[0];
+      ids.forEach(function (id) {
+        if (id === fica) return;
+        var ce = censoLeitos[id], r = {};
+        for (var c in ce) r[c] = ce[c];
+        r.presente = false; r.reserva = true; r.reservaDe = fica;
+        r.situacao = 'RESERVA – paciente também no leito ' + fica;
+        out[id] = r;
+      });
+    });
+    return out;
+  }
+
   // ── Pacientes-dia: pacientes presentes no censo, por setor ────────────────
-  function contar(censoLeitos, beds) {
+  function contar(censoLeitos, beds, leitosApp) {
+    censoLeitos = deduplicar(censoLeitos, leitosApp, beds);
     var porSetor = {}, leitos = [], total = 0;
     beds.forEach(function (b) {
       var ce = censoLeitos[b.id];
@@ -134,6 +183,7 @@ var CensoCore = (function () {
   // (mesmo leito e mesmo nome/admissão, ou mesmo nome em outro leito). Quem ainda não
   // está no app entra como "nc_<NOME>" (conta como paciente-dia, sem histórico de ronda).
   function pacientesDoCenso(censoLeitos, leitosApp, beds) {
+    censoLeitos = deduplicar(censoLeitos, leitosApp, beds);
     var A = leitosApp || {}, out = {}, usados = {};
     var app = [];
     beds.forEach(function (b) { var l = A[b.id]; if (l && l.ocupado && l.internacaoId) app.push({ bedId: b.id, nome: norm(l.pac), adm: l.adm, id: l.internacaoId }); });
@@ -164,7 +214,7 @@ var CensoCore = (function () {
   //  · leito sem linha no censo → não é tocado
   //  · trava: se o censo parecer incompleto, nada é aplicado (alerta)
   function planejar(censoLeitos, leitosApp, beds, o) {
-    var C = censoLeitos || {}, A = leitosApp || {};
+    var C = deduplicar(censoLeitos || {}, leitosApp, beds), A = leitosApp || {};
     var setorDe = {}; beds.forEach(function (b) { setorDe[b.id] = b.setorId; });
     var nomeLeito = o.nomeLeito || function (id) { return id; };
     var appPac = [];
@@ -205,7 +255,8 @@ var CensoCore = (function () {
       // ocupante antigo que não ficou neste leito: saiu (se não foi transferido)
       var saiu = ocupante && !(f && f.ap === ocupante) && (ce || ocupante.usado);
       if (saiu && !ocupante.usado) {
-        movs.saida.push({ tipo: 'saida', subtipo: 'Atualização pelo censo' + (ce && ce.situacao ? ' (' + ce.situacao + ')' : ''),
+        movs.saida.push({ tipo: 'saida', subtipo: ce && ce.reserva ? 'Duplicado no censo (reserva de leito) – mantido em ' + nomeLeito(ce.reservaDe)
+            : 'Atualização pelo censo' + (ce && ce.situacao ? ' (' + ce.situacao + ')' : ''),
           bedId: b.id, setor: b.setorId, pac: old.pac, internacaoId: old.internacaoId || '', data: o.hoje, fonte: 'censo' });
         resumo.saidas++;
       }
@@ -236,7 +287,7 @@ var CensoCore = (function () {
         if (!old.ocupado && !mudaBloq) return;          // já vago e sem mudança de bloqueio
         var extra = {};
         if (ocupante) extra.ultimaSaida = { pac: old.pac, data: o.hoje, em: o.agora,
-          tipo: ocupante.usado ? 'Transferência interna → ' + nomeLeito(ocupante.destino) : 'Atualização pelo censo' + (ce && ce.situacao ? ' (' + ce.situacao + ')' : '') };
+          tipo: ocupante.usado ? 'Transferência interna → ' + nomeLeito(ocupante.destino) : (ce && ce.reserva ? 'Duplicado no censo (reserva de leito)' : 'Atualização pelo censo' + (ce && ce.situacao ? ' (' + ce.situacao + ')' : '')) };
         else if (old.ultimaSaida) extra.ultimaSaida = old.ultimaSaida;
         doc = vazio(old, b.id, extra);
         if (ce && ce.bloqueado && !old.bloqueado) {
@@ -279,6 +330,6 @@ var CensoCore = (function () {
   }
 
   return { norm: norm, leitosDoConfig: leitosDoConfig, dataDoCenso: dataDoCenso, o2DoCenso: o2DoCenso, bedIdDoCenso: bedIdDoCenso,
-           parse: parse, contar: contar, pacientesDoCenso: pacientesDoCenso, planejar: planejar, textoResumo: textoResumo };
+           parse: parse, deduplicar: deduplicar, contar: contar, pacientesDoCenso: pacientesDoCenso, planejar: planejar, textoResumo: textoResumo };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = CensoCore;

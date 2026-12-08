@@ -681,7 +681,8 @@ function cardLeito(id) {
     const ce = CENSO && CENSO.leitos && CENSO.leitos[id];
     return `<div class="${cls}" data-bed="${id}" role="button" tabindex="0" aria-label="${esc(b.longo)} vago – admitir paciente">${cab}
       <div class="leito-info"><div class="leito-vazio">Vago · toque para admitir</div>
-      ${ce && ce.presente ? `<div class="leito-censo">📥 No censo: ${esc(ce.pac)}</div>` : ''}</div>
+      ${ce && ce.presente ? `<div class="leito-censo">📥 No censo: ${esc(ce.pac)}</div>` : ''}
+      ${ce && ce.reserva ? `<div class="leito-censo">🔖 Reservado pelo NIR para ${esc(ce.pac)} (está em ${esc(BED[ce.reservaDe] ? BED[ce.reservaDe].curto : ce.reservaDe)})</div>` : ''}</div>
       ${_isAdmin() ? `<button class="leito-bloqueio-btn leito-bloqueio-btn--bloquear" data-acao="bloquear">🔒 BLOQUEAR LEITO</button>` : ''}</div>`;
   }
 
@@ -1622,7 +1623,7 @@ async function processarCenso(c, forcar) {
       }
       plano.movs.forEach(m => registrarMovimento(m));
     }
-    const snap = { ...c, resumo: CensoCore.textoResumo(plano.resumo), alerta: plano.alerta || '', automatico: false };
+    const snap = { ...c, leitos: CensoCore.deduplicar(c.leitos, LEITOS, BEDS), resumo: CensoCore.textoResumo(plano.resumo), alerta: plano.alerta || '', automatico: false };
     try { await Store.set('nsp_config', 'censo', snap); CENSO = snap; } catch (e) { console.warn('snapshot censo:', e); }
   } catch (e) { console.error(e); toast('Erro ao aplicar o censo: ' + msgErro(e), true); hideLoading(); return; }
   hideLoading();
@@ -1823,6 +1824,9 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
   const rondaDia = {}; rondas.forEach(r => { (rondaDia[r.data] = rondaDia[r.data] || []).push(r); });
   const ultima = {};
   (rondasAntes || []).slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(r => { ultima[r.internacaoId] = r; });
+  // nome de cada internação (para achar paciente que o censo pôs em dois leitos)
+  const chaveNome = s => 'nc_' + CensoCore.norm(s).replace(/[^A-Z0-9]+/g, '_');
+  const nomeDe = {}; (rondasAntes || []).concat(rondas).forEach(r => { if (r.pac) nomeDe[r.internacaoId] = chaveNome(r.pac); });
   let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0, diasOficial = 0, diasEstimados = 0, herdados = 0, semInfo = 0;
   const regs = [];          // um registro por paciente-dia: ronda do dia ou herdada
   for (let d = de; d <= fim; d = addDias(d, 1)) {
@@ -1831,8 +1835,14 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
     const obs = {}; doDia.forEach(r => { obs[r.internacaoId] = r; });
     const pd = pdiaDia[d];
     let presentes;
-    if (pd && pd.pacientes) presentes = pd.pacientes;
-    else {
+    if (pd && pd.pacientes) {
+      presentes = { ...pd.pacientes };
+      // paciente duplicado no censo (reserva de leito do NIR) conta uma vez só
+      const nomesPresentes = {}; Object.keys(presentes).forEach(id => { if (nomeDe[id]) nomesPresentes[nomeDe[id]] = 1; });
+      Object.keys(presentes).forEach(id => { if (id.indexOf('nc_') === 0 && nomesPresentes[id]) delete presentes[id]; });
+      // o setor do dia é o da visita (ronda), quando houve
+      doDia.forEach(r => { if (presentes[r.internacaoId]) presentes[r.internacaoId] = r.setor; });
+    } else {
       presentes = {};
       Object.entries(ocupDia[d] || {}).forEach(([id, st]) => { presentes[id] = st; });
       doDia.forEach(r => { presentes[r.internacaoId] = r.setor; });      // a ronda define o setor do dia
@@ -1840,7 +1850,8 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
     const ids = Object.keys(presentes);
     if (pd) {
       diasOficial++;
-      pacDia += setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
+      pacDia += pd.pacientes ? ids.filter(id => noSetor(presentes[id])).length
+        : setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
     } else if (!ids.length) { diasSemReg++; }
     else { diasEstimados++; pacDia += ids.filter(id => noSetor(presentes[id])).length; }
     ids.forEach(id => {
