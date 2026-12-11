@@ -23,12 +23,15 @@
   const setores = CFG.SETORES.map(s => s.id), resumo = [], detalhes = {}, alertas = [];
   const visDia = {}; visitas.forEach(v => { (visDia[v.data] = visDia[v.data] || new Set()).add(v.internacaoId); });
   const todasRondas = antes.concat(rondas);
+  const nomes = await _nomesInternacoes(de, ate);
+  // mesmo cálculo da tela de indicadores (com duplicados descontados e fins de semana preenchidos)
+  const T = _calcCCIH(rondas, ocups, pdias, de, ate, 'todos', antes, nomes);
+  const TS = {}; setores.forEach(s => { TS[s] = _calcCCIH(rondas, ocups, pdias, de, ate, s, antes, nomes); });
   const vistoEm = {};   // id -> dias presentes
   for (let d = de; d <= ate && d <= hojeISO(); d = addDias(d, 1)) {
-    const antesD = todasRondas.filter(r => r.data < d);
     const rD = rondas.filter(r => r.data === d);
-    const T = _calcCCIH(rD, ocups.filter(o => o.data === d), pdias.filter(p => p.data === d), d, d, 'todos', antesD);
-    const porSetor = {}; setores.forEach(s => { porSetor[s] = _calcCCIH(rD, ocups.filter(o => o.data === d), pdias.filter(p => p.data === d), d, d, s, antesD).pacDia; });
+    const D = T.porDia.find(x => x.data === d) || { pacDia: 0, herdados: 0, semInfo: 0, fonte: 'sem registro' };
+    const porSetor = {}; setores.forEach(s => { const x = TS[s].porDia.find(y => y.data === d); porSetor[s] = x ? x.pacDia : 0; });
     const pd = pdias.find(p => p.data === d), oc = ocups.find(o => o.data === d);
     const painel = (oc && oc.pacientes) || {}, comRonda = {}; rD.forEach(r => { comRonda[r.internacaoId] = r.setor; });
     const ids = Array.from(new Set(Object.keys(pd && pd.pacientes ? pd.pacientes : painel).concat(pd && pd.pacientes ? [] : Object.keys(comRonda))));
@@ -47,10 +50,10 @@
       if (s && s < d) alertas.push({ data: d, tipo: 'contado depois da saída', iniciais: p.iniciais, id: p.id, saida: s });
       if (!p.setor) alertas.push({ data: d, tipo: 'sem setor', iniciais: p.iniciais, id: p.id });
     });
-    if (!ids.length) alertas.push({ data: d, tipo: 'dia sem nenhum registro (nem painel, nem ronda, nem censo 17h)' });
-    resumo.push({ data: d, fonte: pd ? (pd.pacientes ? 'censo 17h' : 'censo 17h (só contagem)') : (ids.length ? 'estimado (painel+ronda)' : 'SEM REGISTRO'),
-                  pacientes_dia: T.pacDia, ...porSetor, painel: Object.keys(painel).length, rondas: rD.length, buscas_nsp: visDia[d] ? visDia[d].size : 0,
-                  herdados: T.herdados, sem_info: T.semInfo, censo17h_total: pd ? pd.total : '' });
+    if (!ids.length) alertas.push({ data: d, tipo: 'dia sem nenhum registro (nem painel, nem ronda, nem censo 17h)' + (D.fonte === 'interpolado' ? ' – preenchido pelo app' : ' – NÃO contado') });
+    resumo.push({ data: d, fonte: ({ oficial: 'censo 17h', oficial_contagem: 'censo 17h (só contagem)', estimado: 'estimado (painel+ronda)', interpolado: 'preenchido (antes/depois)' })[D.fonte] || 'SEM REGISTRO',
+                  pacientes_dia: D.pacDia, ...porSetor, registros_brutos: ids.length, painel: Object.keys(painel).length, rondas: rD.length, buscas_nsp: visDia[d] ? visDia[d].size : 0,
+                  herdados: D.herdados, sem_info: D.semInfo, censo17h_total: pd ? pd.total : '' });
     detalhes[d] = lista.map(({ _n, ...x }) => x);
   }
   // pacientes com "buracos" (some e volta)
@@ -58,7 +61,7 @@
     for (let i = 1; i < dias.length; i++) if (addDias(dias[i - 1], 1) !== dias[i])
       alertas.push({ data: dias[i], tipo: 'paciente sumiu e voltou', iniciais: ini((info[id] && info[id].nome) || ''), id, ausente_de: addDias(dias[i - 1], 1), ate: addDias(dias[i], -1) });
   });
-  const tot = resumo.reduce((t, r) => t + r.pacientes_dia, 0);
+  const tot = T.pacDia;
   const out = { mes: MES, gerado_em: new Date().toISOString(), por: usuarioEmail, total_pacientes_dia: tot, dias: resumo.length,
                 setores: CFG.SETORES.map(s => s.id + '=' + s.nome), resumo, alertas, detalhes };
   console.table(resumo);

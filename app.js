@@ -1767,8 +1767,8 @@ async function renderIndNSP(de, ate, setor, cont) {
   // Rotina diária: cobertura = buscas ativas ÷ pacientes-dia (mesmo denominador da CCIH)
   let cardRotina = cardInd('Semanas com busca ativa', nSem, `média de ${mediaSem} pacientes visitados por semana`);
   if (CFG.NSP_DIARIO) {
-    const [ron, ocups, pdias] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate), Store.range('nsp_pacdia', 'data', de, ate)]);
-    const pd = _calcCCIH(ron, ocups, pdias, de, ate, setor, []).pacDia;
+    const [ron, ocups, pdias, nomes] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate), Store.range('nsp_pacdia', 'data', de, ate), _nomesInternacoes(de, ate)]);
+    const pd = _calcCCIH(ron, ocups, pdias, de, ate, setor, [], nomes).pacDia;
     const nDia = new Set(vis.map(v => v.data + '|' + v.internacaoId)).size;
     cardRotina = cardInd('Cobertura da busca ativa', pct(nDia, pd), `${nDia} de ${pd} pacientes-dia`, corPct(nDia, pd));
   }
@@ -1843,7 +1843,7 @@ const DISP_CCIH = [
 //    como se fosse a ronda daquele dia. Sem nenhuma ronda anterior → sem informação.
 // Só contam dispositivos de pacientes que estão nos pacientes-dia daquele dia.
 // rondasAntes: rondas anteriores ao período (para herdar no começo dele).
-function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
+function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes, nomes) {
   const fim = ate < hojeISO() ? ate : hojeISO();
   const noSetor = s => setorId === 'todos' || s === setorId;
   const ocupDia = {}; ocups.forEach(o => { ocupDia[o.data] = o.pacientes || {}; });
@@ -1851,44 +1851,82 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
   const rondaDia = {}; rondas.forEach(r => { (rondaDia[r.data] = rondaDia[r.data] || []).push(r); });
   const ultima = {};
   (rondasAntes || []).slice().sort((a, b) => a.data.localeCompare(b.data)).forEach(r => { ultima[r.internacaoId] = r; });
-  // nome de cada internação (para achar paciente que o censo pôs em dois leitos)
+  // nome de cada internação: acha o mesmo paciente com duas internações no mesmo dia
+  // (reserva de leito do NIR, ou transferência antiga que virou "saída + admissão")
   const chaveNome = s => 'nc_' + CensoCore.norm(s).replace(/[^A-Z0-9]+/g, '_');
-  const nomeDe = {}; (rondasAntes || []).concat(rondas).forEach(r => { if (r.pac) nomeDe[r.internacaoId] = chaveNome(r.pac); });
-  let pacDia = 0, nRondas = 0, diasSemReg = 0, nDias = 0, diasOficial = 0, diasEstimados = 0, herdados = 0, semInfo = 0;
-  const regs = [];          // um registro por paciente-dia: ronda do dia ou herdada
+  const nomeDe = {};
+  Object.entries(nomes || {}).forEach(([id, p]) => { if (p) nomeDe[id] = chaveNome(p); });
+  (rondasAntes || []).concat(rondas).forEach(r => { if (r.pac) nomeDe[r.internacaoId] = chaveNome(r.pac); });
+  const dedupNome = (pres, obs) => {
+    const fica = {};
+    Object.keys(pres).forEach(id => {
+      const k = id.indexOf('nc_') === 0 ? id : (nomeDe[id] || id);
+      const atual = fica[k];
+      // fica a internação com ronda no dia; depois, a que já estava; nc_ (só no censo) perde
+      if (!atual || (obs[id] && !obs[atual]) || (atual.indexOf('nc_') === 0 && id.indexOf('nc_') !== 0)) fica[k] = id;
+    });
+    const out = {}; Object.values(fica).forEach(id => { out[id] = pres[id]; });
+    return out;
+  };
+  // 1) quem estava internado em cada dia
+  const dias = [], pres = {}, fonte = {};
   for (let d = de; d <= fim; d = addDias(d, 1)) {
-    nDias++;
+    dias.push(d);
     const doDia = rondaDia[d] || [];
     const obs = {}; doDia.forEach(r => { obs[r.internacaoId] = r; });
     const pd = pdiaDia[d];
-    let presentes;
-    if (pd && pd.pacientes) {
-      presentes = { ...pd.pacientes };
-      // paciente duplicado no censo (reserva de leito do NIR) conta uma vez só
-      const nomesPresentes = {}; Object.keys(presentes).forEach(id => { if (nomeDe[id]) nomesPresentes[nomeDe[id]] = 1; });
-      Object.keys(presentes).forEach(id => { if (id.indexOf('nc_') === 0 && nomesPresentes[id]) delete presentes[id]; });
-      // o setor do dia é o da visita (ronda), quando houve
-      doDia.forEach(r => { if (presentes[r.internacaoId]) presentes[r.internacaoId] = r.setor; });
-    } else {
-      presentes = {};
-      Object.entries(ocupDia[d] || {}).forEach(([id, st]) => { presentes[id] = st; });
-      doDia.forEach(r => { presentes[r.internacaoId] = r.setor; });      // a ronda define o setor do dia
+    let p = null;
+    if (pd && pd.pacientes) { p = { ...pd.pacientes }; fonte[d] = 'oficial'; }
+    else if (pd) { p = {}; Object.entries(ocupDia[d] || {}).forEach(([id, st]) => { p[id] = st; }); fonte[d] = 'oficial_contagem'; }
+    else if (Object.keys(ocupDia[d] || {}).length || doDia.length) { p = { ...(ocupDia[d] || {}) }; fonte[d] = 'estimado'; }
+    if (p) {
+      doDia.forEach(r => { if (fonte[d] === 'estimado' || p[r.internacaoId]) p[r.internacaoId] = r.setor; });   // setor do dia = o da ronda
+      p = dedupNome(p, obs);
     }
-    const ids = Object.keys(presentes);
-    if (pd) {
-      diasOficial++;
-      pacDia += pd.pacientes ? ids.filter(id => noSetor(presentes[id])).length
-        : setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
-    } else if (!ids.length) { diasSemReg++; }
-    else { diasEstimados++; pacDia += ids.filter(id => noSetor(presentes[id])).length; }
-    ids.forEach(id => {
-      if (!noSetor(presentes[id])) return;
-      if (obs[id]) { regs.push(obs[id]); nRondas++; }
-      else if (ultima[id]) { regs.push({ ...ultima[id], data: d, herdado: true, herdadoDe: ultima[id].data }); herdados++; }
-      else semInfo++;
-    });
-    doDia.forEach(r => { ultima[r.internacaoId] = r; });
+    pres[d] = p;
   }
+  // 2) dias sem nenhum registro (ex.: fim de semana sem ninguém abrir o app), entre dois
+  //    dias com registro, até 4 dias: conta quem estava internado ANTES e DEPOIS do buraco
+  for (let i = 0; i < dias.length; i++) {
+    if (pres[dias[i]]) continue;
+    let a = i - 1; while (a >= 0 && !pres[dias[a]]) a--;
+    let b = i + 1; while (b < dias.length && !pres[dias[b]]) b++;
+    if (a < 0 || b >= dias.length || b - a - 1 > 4) continue;
+    // quem estava antes E depois conta todos os dias; quem só estava antes (saiu no
+    // buraco) conta na 1ª metade; quem só estava depois (chegou no buraco), na 2ª metade
+    const antesP = pres[dias[a]], depoisP = pres[dias[b]], g = b - a - 1;
+    for (let k = a + 1; k < b; k++) {
+      const j = k - a, p = {};
+      Object.keys(antesP).forEach(id => { if (depoisP[id] || j <= Math.floor(g / 2)) p[id] = antesP[id]; });
+      if (j > Math.floor(g / 2)) Object.keys(depoisP).forEach(id => { if (!antesP[id]) p[id] = depoisP[id]; });
+      pres[dias[k]] = p; fonte[dias[k]] = 'interpolado';
+    }
+  }
+  // 3) contagem
+  let pacDia = 0, nRondas = 0, diasSemReg = 0, diasOficial = 0, diasEstimados = 0, diasInterpolados = 0, herdados = 0, semInfo = 0;
+  const regs = [], porDia = [];
+  dias.forEach(d => {
+    const doDia = rondaDia[d] || [];
+    const obs = {}; doDia.forEach(r => { obs[r.internacaoId] = r; });
+    const p = pres[d], pd = pdiaDia[d];
+    const dia = { data: d, fonte: fonte[d] || 'sem registro', pacDia: 0, rondas: 0, herdados: 0, semInfo: 0 };
+    if (!p) diasSemReg++;
+    else {
+      const ids = Object.keys(p).filter(id => noSetor(p[id]));
+      if (fonte[d] === 'oficial_contagem') dia.pacDia = setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
+      else dia.pacDia = ids.length;
+      if (fonte[d].indexOf('oficial') === 0) diasOficial++; else if (fonte[d] === 'interpolado') diasInterpolados++; else diasEstimados++;
+      ids.forEach(id => {
+        if (obs[id]) { regs.push(obs[id]); dia.rondas++; }
+        else if (ultima[id]) { regs.push({ ...ultima[id], data: d, herdado: true, herdadoDe: ultima[id].data }); dia.herdados++; }
+        else dia.semInfo++;
+      });
+    }
+    pacDia += dia.pacDia; nRondas += dia.rondas; herdados += dia.herdados; semInfo += dia.semInfo;
+    porDia.push(dia);
+    doDia.forEach(r => { ultima[r.internacaoId] = r; });
+  });
+  const nDias = dias.length;
   const rs = rondas.filter(r => noSetor(r.setor));
   const dev = {}; DISP_CCIH.forEach(x => { dev[x.k] = { dia: 0, dias: [] }; });
   const isol = {};
@@ -1906,15 +1944,25 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes) {
   });
   const ck = {};
   Object.keys(ep).forEach(k => { const v = Object.values(ep[k]); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
-  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, herdados, semInfo, dev, isol, ck, rs };
+  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, diasInterpolados, herdados, semInfo, dev, isol, ck, rs, porDia };
 }
 
 function fmtTaxa(x, n) { return n ? (100 * x / n).toFixed(1).replace('.', ',') + '%' : '–'; }
 
+// Nome de cada internação (admissões, buscas ativas e leitos atuais) – para achar duplicados
+async function _nomesInternacoes(de, ate) {
+  const [movs, vis] = await Promise.all([Store.range('nsp_movimentos', 'data', addDias(de, -90), ate), Store.range('nsp_visitas', 'data', addDias(de, -30), ate)]);
+  const n = {};
+  movs.concat(vis).forEach(x => { if (x.internacaoId && x.pac) n[x.internacaoId] = x.pac; });
+  Object.values(LEITOS || {}).forEach(l => { if (l && l.internacaoId && l.pac) n[l.internacaoId] = l.pac; });
+  return n;
+}
+
 async function renderIndCCIH(de, ate, setor, cont) {
-  const [rondas, ocups, pdias, antes] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate),
-                                                    Store.range('nsp_pacdia', 'data', de, ate), Store.range('ccih_rondas', 'data', addDias(de, -60), addDias(de, -1))]);
-  const R = _calcCCIH(rondas, ocups, pdias, de, ate, setor, antes);
+  const [rondas, ocups, pdias, antes, nomes] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate),
+                                                    Store.range('nsp_pacdia', 'data', de, ate), Store.range('ccih_rondas', 'data', addDias(de, -60), addDias(de, -1)),
+                                                    _nomesInternacoes(de, ate)]);
+  const R = _calcCCIH(rondas, ocups, pdias, de, ate, setor, antes, nomes);
   R.rs.sort((a, b) => (a.data + a.bedId).localeCompare(b.data + b.bedId));
   IND = { tipo: 'ccih', docs: R.rs, de, ate, setor };
   if (!R.rs.length && !R.pacDia) { cont.innerHTML = `<div class="ind-vazio">Nenhuma ronda CCIH registrada entre ${fmtD(de)} e ${fmtD(ate)}.</div>`; return; }
@@ -1923,7 +1971,7 @@ async function renderIndCCIH(de, ate, setor, cont) {
   const avisoCob = R.pacDia && cob < 0.95
     ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Nos <b>${R.herdados}</b> paciente(s)-dia sem ronda, isolamento e dispositivos foram <b>herdados da última ronda</b> do paciente.${R.semInfo ? ` <b>${R.semInfo}</b> paciente(s)-dia sem nenhuma ronda anterior entraram sem dispositivo (taxa pode estar subestimada).` : ''}</div>` : '';
   const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem pacientes-dia (sem censo das 17h, ninguém abriu o painel nem fez ronda).</div>` : '';
-  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um num só setor)` : ''}.</p>`;
+  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um contado uma vez)` : ''}${R.diasInterpolados ? `; <b>preenchido</b> em ${R.diasInterpolados} dia(s) sem nenhum registro (ex.: fim de semana), com os pacientes internados antes e depois` : ''}.</p>`;
   const nt = _blocoNotifs(R.rs);
   const ckS = R.ck.SVD.s + R.ck.CVC.s, ckN = R.ck.SVD.n + R.ck.CVC.n;
 
@@ -1934,7 +1982,7 @@ async function renderIndCCIH(de, ate, setor, cont) {
       <td${ck ? ` class="${corPct(ck.s, ck.n)}"` : ''}>${ck ? (ck.n ? `${pct(ck.s, ck.n)} (${ck.s}/${ck.n})` : '–') : ''}</td></tr>`;
   }).join('');
 
-  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, pdias, de, ate, s.id, antes) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
+  const porSetor = setor === 'todos' ? CFG.SETORES.map(s => ({ s, c: _calcCCIH(rondas, ocups, pdias, de, ate, s.id, antes, nomes) })).filter(x => x.c.pacDia || x.c.rs.length) : [];
   const isolTot = Object.values(R.isol).reduce((a, b) => a + b, 0);
 
   cont.innerHTML = `
