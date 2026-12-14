@@ -1666,7 +1666,7 @@ let censoLido = null;
 function abrirImportarCenso() {
   const drive = CFG.APPS_SCRIPT_URL && !modoLocal;
   document.getElementById('censo-corpo').innerHTML = `
-    <p>O censo do NIR é aplicado <b>sozinho</b> todo dia às <b>06h</b> (Apps Script). Use esta tela só para atualizar fora desse horário.</p>
+    <p>O censo do NIR é aplicado <b>sozinho</b> todo dia às <b>08h</b> (Apps Script). Use esta tela só para atualizar fora desse horário.</p>
     <p class="hint">O painel fica igual ao censo: admite quem chegou, dá <b>saída</b> a quem não está mais no censo e <b>transfere</b> quem mudou de leito (mantendo a ronda e a busca ativa já feitas). Só são trazidos nome, admissão, procedência, HD e suporte de O₂.</p>
     <div class="censo-opcoes">
       <label class="btn btn-pri censo-arquivo-btn">📄 Escolher arquivo do censo (.xlsx)
@@ -1715,7 +1715,7 @@ async function lerCensoDrive() {
 }
 
 // A leitura do censo e a regra de atualização do painel ficam em censo-core.js,
-// o mesmo arquivo que o Apps Script usa na importação automática das 06h.
+// o mesmo arquivo que o Apps Script usa na importação automática das 08h.
 function parseCenso(linhas, fonte) {
   const r = CensoCore.parse(linhas, CFG.SETORES);
   return { fonte, importadoEm: agoraISO(), importadoPor: usuarioEmail, leitos: r.leitos, naoMapeados: r.naoMapeados };

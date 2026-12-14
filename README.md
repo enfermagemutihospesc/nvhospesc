@@ -49,11 +49,11 @@ Siga o cabeçalho de `apps-script/Code.gs`: cole a `apiKey` do Firebase e os IDs
 
 A conta Google que publicar o Apps Script precisa ter **acesso de edição** à planilha de notificações.
 
-### 4.1 Automático: censo às 06h e pacientes-dia às 17h
+### 4.1 Automático: censo às 08h e pacientes-dia às 17h
 
 | Horário | Função | O que faz |
 |---|---|---|
-| 06h | `censoAutomatico` | Lê o censo do NIR e deixa o painel igual a ele, **sem ninguém abrir o app** |
+| 08h | `censoAutomatico` | Lê o censo do NIR e deixa o painel igual a ele, **sem ninguém abrir o app** |
 | 17h | `pacientesDiaAutomatico` | Conta os pacientes do censo do NIR (por setor) → pacientes-dia **oficial** (`pdia__<data>` e aba `PACIENTES_DIA`) |
 
 Para ligar:

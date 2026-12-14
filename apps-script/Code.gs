@@ -12,7 +12,7 @@
  *                      formulário "Notificação - Núcleo de Segurança do Paciente"
  *
  * AUTOMÁTICO (gatilhos de horário, sem ninguém abrir o app):
- *  - 06h censoAutomatico()        → lê o censo do NIR e atualiza o painel: admissões,
+  *  - 08h censoAutomatico()        → lê o censo do NIR e atualiza o painel: admissões,
  *                                   SAÍDAS, transferências, nomes corrigidos, bloqueios
  *  - 17h pacientesDiaAutomatico() → conta os pacientes do censo do NIR (pacientes-dia
  *                                   oficial, por setor) e grava no app e na aba PACIENTES_DIA
@@ -33,7 +33,7 @@
  *  4. Copie a URL /exec e cole em APPS_SCRIPT_URL no config.js do app.
  *  Em Configurações do projeto (⚙️), deixe o fuso horário em America/Fortaleza.
  *
- * Como ligar o automático (06h e 17h):
+ * Como ligar o automático (08h e 17h):
  *  a) No app, tela Usuários: crie o usuário robô (ex.: censo.automatico@hospesc.com.br,
  *     perfil Membro, função NSP) e anote a senha provisória.
  *  b) Aqui: ⚙️ Configurações do projeto → Propriedades do script → adicione
@@ -58,7 +58,7 @@ const CFG = {
 
   // ── Automático ──
   APP_URL: '',               // endereço do app no GitHub Pages (ex.: https://nvhospesc.github.io/buscaativa/)
-  HORA_CENSO: 6,             // atualização do painel pelo censo (06h)
+  HORA_CENSO: 8,             // atualização do painel pelo censo (08h – o NIR às vezes só atualiza depois das 07h)
   HORA_PACIENTES_DIA: 17,    // contagem oficial de pacientes-dia (17h)
   ABA_PACIENTES_DIA: 'PACIENTES_DIA',
   EMAIL_AVISO: ''            // e-mail que recebe aviso se o automático falhar ou travar (vazio = sem e-mail)
@@ -209,7 +209,7 @@ function _lerCenso() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// AUTOMÁTICO: censo às 06h e pacientes-dia às 17h
+// AUTOMÁTICO: censo às 08h e pacientes-dia às 17h
 // ════════════════════════════════════════════════════════════════════════════
 
 // Rode UMA vez (▶ Executar). Recria os dois gatilhos diários.
@@ -225,7 +225,7 @@ function instalarGatilhos() {
 // Mostra no registro o que o censo de agora faria, SEM gravar nada.
 function testarCensoSemGravar() { return censoAutomatico(true); }
 
-// 06h – atualiza o painel pelo censo do NIR
+// 08h – atualiza o painel pelo censo do NIR
 function censoAutomatico(soSimular) {
   const simular = soSimular === true;
   let A = null;

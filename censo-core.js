@@ -1,6 +1,6 @@
 // ════════════════════════════════════════════════════════════════════════════
 // BUSCA ATIVA NSP / CCIH – NÚCLEO DO CENSO (compartilhado)
-// Usado pelo app (navegador) e pelo Apps Script (importação automática das 06h
+// Usado pelo app (navegador) e pelo Apps Script (importação automática das 08h
 // e contagem de pacientes-dia das 17h). O Apps Script baixa ESTE arquivo do
 // GitHub Pages, então qualquer correção aqui vale para os dois lados.
 // Só funções puras: nada de tela, Firestore ou planilha aqui dentro.
