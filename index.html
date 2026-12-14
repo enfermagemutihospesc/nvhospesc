@@ -19,7 +19,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261210a">
+<link rel="stylesheet" href="styles.css?v=20261214a">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -142,6 +142,15 @@
         <div class="ident-grid" id="v-ident"></div>
         <div class="fl"><label for="v-enf">Enfermeiro(a) do plantão</label><input type="text" id="v-enf" class="uc-live" placeholder="Nome do(a) enfermeiro(a) responsável" list="dl-enfermeiros"></div>
         <datalist id="dl-enfermeiros"></datalist>
+        <div class="nao-real so-visita">
+          <button type="button" class="btn btn-sec btn-sm" onclick="abrirNaoRealizada()">🚫 Visita não realizada</button>
+          <div id="v-nr-box" style="display:none;">
+            <label for="v-nr-motivo">Motivo</label>
+            <textarea id="v-nr-motivo" rows="2" placeholder="Ex.: paciente em exame de imagem; recusou a avaliação; em procedimento no centro cirúrgico"></textarea>
+            <div class="btn-row"><button type="button" class="btn btn-sec btn-sm" onclick="abrirNaoRealizada(false)">Cancelar</button>
+              <button type="button" class="btn btn-imp btn-sm" onclick="salvarNaoRealizada()">Salvar visita não realizada</button></div>
+          </div>
+        </div>
         <div class="sem-alt" id="v-sem-alt-tudo" style="display:none;">
           <div id="v-sem-alt-tudo-txt"></div>
           <button type="button" class="btn btn-ok" onclick="salvarSemAlteracoes()">✓ Sem alterações – salvar visita</button>
@@ -196,9 +205,9 @@
             <label class="ri"><input type="radio" name="v-elim" value="Uripen" onchange="onMudaDisp()"> Uripen</label>
           </div>
           <div class="disp-datas" id="wrap-svd" style="display:none;">
-            <div class="fl"><label for="v-svd-data">Instalação da SVD</label><input type="date" id="v-svd-data" onchange="atualizarDias()"><span class="dias-tag" id="d-svd"></span></div>
+            <div class="fl"><label for="v-svd-data">Instalação da SVD</label><input type="date" id="v-svd-data" onchange="atualizarDias()"><span class="dias-tag" id="d-svd"></span><label class="nr-data"><input type="checkbox" id="v-svd-data-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
             <div class="linha-pergunta"><span class="sub-t">Check-list de inserção</span>
-              <div class="rg"><label class="ri"><input type="radio" name="v-svd-ck" value="Sim"> Sim</label><label class="ri"><input type="radio" name="v-svd-ck" value="Não"> Não</label></div>
+              <div class="rg"><label class="ri"><input type="radio" name="v-svd-ck" value="Sim"> Sim</label><label class="ri"><input type="radio" name="v-svd-ck" value="Não"> Não</label><label class="ri"><input type="radio" name="v-svd-ck" value="Fora"> Inserido fora do hospital</label></div>
             </div>
           </div>
         </div>
@@ -213,11 +222,11 @@
             <div class="fl"><label for="v-cvc-tipo">Tipo</label>
               <select id="v-cvc-tipo"><option value="">–</option><option>CVC</option><option>CDL (hemodiálise)</option><option>PICC</option></select>
             </div>
-            <div class="fl"><label for="v-cvc-data">Instalação</label><input type="date" id="v-cvc-data" onchange="atualizarDias()"><span class="dias-tag" id="d-cvc"></span></div>
+            <div class="fl"><label for="v-cvc-data">Instalação</label><input type="date" id="v-cvc-data" onchange="atualizarDias()"><span class="dias-tag" id="d-cvc"></span><label class="nr-data"><input type="checkbox" id="v-cvc-data-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
             <div class="linha-pergunta"><span class="sub-t">Check-list de inserção</span>
-              <div class="rg"><label class="ri"><input type="radio" name="v-cvc-ck" value="Sim"> Sim</label><label class="ri"><input type="radio" name="v-cvc-ck" value="Não"> Não</label></div>
+              <div class="rg"><label class="ri"><input type="radio" name="v-cvc-ck" value="Sim"> Sim</label><label class="ri"><input type="radio" name="v-cvc-ck" value="Não"> Não</label><label class="ri"><input type="radio" name="v-cvc-ck" value="Fora"> Inserido fora do hospital</label></div>
             </div>
-            <div class="fl"><label for="v-cvc-curativo">Curativo (data)</label><input type="date" id="v-cvc-curativo" onchange="atualizarDias()"><span class="dias-tag" id="d-cvc-curativo"></span></div>
+            <div class="fl"><label for="v-cvc-curativo">Curativo (data)</label><input type="date" id="v-cvc-curativo" onchange="atualizarDias()"><span class="dias-tag" id="d-cvc-curativo"></span><label class="nr-data"><input type="checkbox" id="v-cvc-curativo-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
           </div>
         </div>
 
@@ -228,7 +237,7 @@
             <label class="ri"><input type="radio" name="v-avp" value="Sim" onchange="onMudaDisp()"> Sim</label>
           </div>
           <div class="disp-datas" id="wrap-avp" style="display:none;">
-            <div class="fl"><label for="v-avp-data">Data da punção</label><input type="date" id="v-avp-data" onchange="atualizarDias()"><span class="dias-tag" id="d-avp"></span></div>
+            <div class="fl"><label for="v-avp-data">Data da punção</label><input type="date" id="v-avp-data" onchange="atualizarDias()"><span class="dias-tag" id="d-avp"></span><label class="nr-data"><input type="checkbox" id="v-avp-data-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
           </div>
         </div>
 
@@ -243,8 +252,8 @@
             <label class="ri"><input type="radio" name="v-o2" value="TOT" onchange="onMudaDisp()"> VM / TOT</label>
           </div>
           <div class="disp-datas" id="wrap-va" style="display:none;">
-            <div class="fl"><label for="v-va-data">Instalação (TOT/TQT)</label><input type="date" id="v-va-data" onchange="atualizarDias()"><span class="dias-tag" id="d-va"></span></div>
-            <div class="fl"><label for="v-filtro-data">Data do filtro</label><input type="date" id="v-filtro-data" onchange="atualizarDias()"><span class="dias-tag" id="d-filtro"></span></div>
+            <div class="fl"><label for="v-va-data">Instalação (TOT/TQT)</label><input type="date" id="v-va-data" onchange="atualizarDias()"><span class="dias-tag" id="d-va"></span><label class="nr-data"><input type="checkbox" id="v-va-data-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
+            <div class="fl"><label for="v-filtro-data">Data do filtro</label><input type="date" id="v-filtro-data" onchange="atualizarDias()"><span class="dias-tag" id="d-filtro"></span><label class="nr-data"><input type="checkbox" id="v-filtro-data-nr" onchange="onMudaNR(this)"> data não registrada</label></div>
           </div>
         </div>
       </div>
@@ -545,9 +554,9 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261210a"></script>
-<script defer src="censo-core.js?v=20261210a"></script>
-<script defer src="app.js?v=20261210a"></script>
-<script defer src="hm.js?v=20261210a"></script>
+<script defer src="config.js?v=20261214a"></script>
+<script defer src="censo-core.js?v=20261214a"></script>
+<script defer src="app.js?v=20261214a"></script>
+<script defer src="hm.js?v=20261214a"></script>
 </body>
 </html>

@@ -376,3 +376,13 @@ textarea{width:100%;resize:vertical;min-height:80px;line-height:1.6;padding:8px 
 #hmp-conteudo .ind-bar{grid-template-columns:minmax(110px,1fr) minmax(90px,1.2fr) 40px}
 #hmp-conteudo{display:flex;flex-direction:column;gap:12px}
 .iras-item .nsp-det{width:100%;margin-top:6px;padding:8px 10px;border:1.5px solid #f5b7b1;border-radius:8px;font-size:.88rem;background:#fff}
+
+/* Campos obrigatórios que faltam, data não registrada e visita não realizada */
+.falta{outline:2px solid #d93025!important;outline-offset:3px;border-radius:8px;background:#fff5f5!important}
+.nr-data{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;color:#5a6a7a;margin-left:8px;white-space:nowrap}
+.nr-data input{width:auto;margin:0}
+.nao-real{margin:10px 0 2px}
+.nao-real textarea{width:100%;margin:6px 0;padding:8px;border:1.5px solid #c8d6e5;border-radius:8px;font:inherit}
+.so-visita{display:none}
+#t-visita[data-tipo="visita"] .so-visita{display:block}
+.lb-nr{background:#fff4e0;color:#8a5a00}

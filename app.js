@@ -696,14 +696,15 @@ function cardLeito(id) {
     const atual = modoPainel === tipo || modoPainel === 'visita';
     return `<span class="lb ${doc ? 'lb-ok' : 'lb-warn'}${atual ? '' : ' lb-sutil'}">${doc ? txtOk : txtPend}</span>`;
   };
-  badges.push(selo('nsp', v, `NSP ✓ ${v ? (b.nspDiario && v.data === hojeISO() ? 'hoje' : fmtD(v.data).slice(0, 5)) : ''}`, b.nspDiario && !CFG.NSP_DIARIO ? 'NSP diário pendente' : 'NSP pendente'));
-  badges.push(selo('ccih', r, `CCIH ✓ ${dataRef === hojeISO() ? 'hoje' : fmtD(dataRef).slice(0, 5)}`, 'CCIH pendente'));
+  if (v && v.naoRealizada) badges.push(`<span class="lb lb-nr" title="${esc(v.motivoNaoRealizada || '')}">🚫 Não realizada</span>`);
+  else badges.push(selo('nsp', v, `NSP ✓ ${v ? (b.nspDiario && v.data === hojeISO() ? 'hoje' : fmtD(v.data).slice(0, 5)) : ''}`, b.nspDiario && !CFG.NSP_DIARIO ? 'NSP diário pendente' : 'NSP pendente'));
+  if (!(r && r.naoRealizada)) badges.push(selo('ccih', r, `CCIH ✓ ${dataRef === hojeISO() ? 'hoje' : fmtD(dataRef).slice(0, 5)}`, 'CCIH pendente'));
   const pend = _notifsPendentes([v, r]);
   if (pend) badges.push(`<span class="lb lb-warn">⚠ ${pend} notif. ⏳</span>`);
   if (v && v.scores && v.scores.nsp && v.scores.nsp.naoConformes) badges.push(`<span class="lb lb-high">${v.scores.nsp.naoConformes} NC NSP</span>`);
 
   const btn = modoPainel === 'visita'
-    ? (v && r ? '✓ VISITA FEITA' : v || r ? '🩺 COMPLETAR VISITA (falta ' + (v ? 'CCIH' : 'NSP') + ')' : '🩺 VISITA DO DIA')
+    ? (v && v.naoRealizada ? '🚫 NÃO REALIZADA – FAZER AGORA' : v && r ? '✓ VISITA FEITA' : v || r ? '🩺 COMPLETAR VISITA (falta ' + (v ? 'CCIH' : 'NSP') + ')' : '🩺 VISITA DO DIA')
     : modoPainel === 'ccih'
     ? (r ? '✓ RONDA CCIH FEITA' : '🧫 RONDA CCIH')
     : (v ? '✓ NSP EM ' + fmtD(v.data).slice(0, 5) : '🛡 BUSCA ATIVA NSP');
@@ -1016,6 +1017,7 @@ function abrirFormulario(bedId, tipo) {
     setRadio('v-alergia', ex ? ex.alergia : l.alergia);
     VIS.nsp = { ...((ex && ex.nsp) || (l.ultimaVisita && l.ultimaVisita.nsp) || {}) };
     VIS.nspDet = { ...((ex && ex.nsp ? ex.nspDet : (l.ultimaVisita && l.ultimaVisita.nspDet)) || {}) };
+    limparRespostasNSP();
     renderIsolInfo();
     renderNSPItens();
     renderSemAlteracoesNSP(ex, l);
@@ -1032,7 +1034,10 @@ let visitaExRonda = null;
 function abrirVisitaUnica(bedId) {
   const l = leito(bedId);
   const exN = visitaDe(bedId), exR = rondaDe(bedId);
-  if (exN && exR && !confirm(`${l.pac} já tem a visita de ${fmtD(exN.data)} (por ${exN.autorNome || exN.autor}).\n\nAbrir essa visita para consultar ou corrigir?`)) return;
+  const exNR = !!(exN && exN.naoRealizada);
+  if (exN && exR && !confirm(exNR
+      ? `${l.pac}: visita de ${fmtD(exN.data)} registrada como NÃO REALIZADA (${exN.motivoNaoRealizada || ''}).\n\nFazer a visita agora?`
+      : `${l.pac} já tem a visita de ${fmtD(exN.data)} (por ${exN.autorNome || exN.autor}).\n\nAbrir essa visita para consultar ou corrigir?`)) return;
   formTipo = 'visita';
   visitaBedId = bedId;
   visitaExistente = exN; visitaExRonda = exR;
@@ -1051,20 +1056,24 @@ function abrirVisitaUnica(bedId) {
   sf('v-obs', (exN && exN.obs) || (exR && exR.obs) || '');
   // NSP
   setRadio('v-alergia', exN ? exN.alergia : l.alergia);
-  VIS.nsp = { ...((exN && exN.nsp) || (uN && uN.nsp) || {}) };
-  VIS.nspDet = { ...((exN && exN.nsp ? exN.nspDet : (uN && uN.nspDet)) || {}) };
+  const nReal = exN && !exNR ? exN : null, rReal = exR && !exR.naoRealizada ? exR : null;   // não realizada: herda da última real
+  VIS.nsp = { ...((nReal && nReal.nsp) || (uN && uN.nsp) || {}) };
+  VIS.nspDet = { ...((nReal ? nReal.nspDet : (uN && uN.nspDet)) || {}) };
+  limparRespostasNSP();
   // CCIH
-  preencherDisp(exR ? (exR.disp || {}) : (l.disp || {}));
-  setRadio('v-isol', exR ? exR.isolamento : (l.isolamento || ''));
+  preencherDisp(rReal ? (rReal.disp || {}) : (l.disp || {}));
+  setRadio('v-isol', rReal ? rReal.isolamento : (l.isolamento || ''));
+  sf('v-nr-motivo', exNR ? exN.motivoNaoRealizada : ''); abrirNaoRealizada(false);
+  document.querySelectorAll('#t-visita .falta').forEach(e => e.classList.remove('falta'));
   renderIsolInfo();
   renderNSPItens();
   onMudaDisp(true);
   esconderSemAlt();
   // "Sem alterações" da visita inteira: só se já houve visita/ronda anterior e nada de hoje
   const box = document.getElementById('v-sem-alt-tudo'), txt = [];
-  if (!exN && uN && uN.nsp && uN.data < visitaData) txt.push(`busca ativa NSP de ${fmtD(uN.data)}${uN.porNome ? ' (' + esc(uN.porNome) + ')' : ''}`);
-  if (!exR && uR && uR.data && uR.data < visitaData) txt.push(`ronda CCIH de ${fmtD(uR.data)}${uR.porNome ? ' (' + esc(uR.porNome) + ')' : ''}`);
-  if (!exN && !exR && txt.length === 2) {
+  if ((!exN || exNR) && uN && uN.nsp && uN.data < visitaData) txt.push(`busca ativa NSP de ${fmtD(uN.data)}${uN.porNome ? ' (' + esc(uN.porNome) + ')' : ''}`);
+  if ((!exR || exR.naoRealizada) && uR && uR.data && uR.data < visitaData) txt.push(`ronda CCIH de ${fmtD(uR.data)}${uR.porNome ? ' (' + esc(uR.porNome) + ')' : ''}`);
+  if ((!exN || exNR) && (!exR || exR.naoRealizada) && txt.length === 2) {
     box.style.display = '';
     const mesma = uN.data === uR.data && (uN.porNome || '') === (uR.porNome || '');
     document.getElementById('v-sem-alt-tudo-txt').innerHTML = (mesma
@@ -1084,25 +1093,15 @@ async function salvarVisitaUnica(semAlteracoes) {
   const nsp = {}; visiveis.forEach(it => { if (VIS.nsp[it.id]) nsp[it.id] = VIS.nsp[it.id]; });
   const alergia = gRadio('v-alergia');
   const sc = avaliarNSP(visiveis, nsp);
-  // CCIH
+  // Tudo é obrigatório: o que faltar fica marcado em vermelho e a visita não é salva
   const disp = dispAtual(), isolamento = gRadio('v-isol');
-  const faltando = [];
-  if (!gf('v-enf').trim()) faltando.push('enfermeiro(a) do plantão');
-  if (!alergia) faltando.push('alergia');
-  if (sc.pendentes) faltando.push(`${sc.pendentes} item(ns) de segurança`);
-  nspDetFaltando(nsp).forEach(x => faltando.push(x));
-  if (!isolamento) faltando.push('isolamento');
-  if (!disp.elim) faltando.push('eliminação/SVD');
-  if (disp.cvc === null) faltando.push('CVC');
-  if (disp.avp === null) faltando.push('AVP');
-  if (!disp.o2) faltando.push('O₂/VM');
-  if (disp.elim === 'SVD' && !disp.svdCk) faltando.push('check-list de inserção da SVD');
-  if (disp.cvc && !disp.cvcCk) faltando.push('check-list de inserção do CVC');
+  const faltas = camposFaltandoVisita(nsp, alergia, isolamento, disp);
   const errosNotif = validarNotifs();
   if (errosNotif.length) { toast(errosNotif[0], true); document.getElementById('v-notifs').scrollIntoView({ behavior: 'smooth' }); return; }
-  if (faltando.length && !confirm('Ainda falta preencher:\n• ' + faltando.join('\n• ') + '\n\nSalvar como visita PARCIAL?')) return;
+  if (faltas.length) { marcarFaltas(faltas); return; }
+  delete disp._tem;
 
-  const parcial = faltando.length > 0, id = visitaData + '_' + l.internacaoId;
+  const parcial = false, id = visitaData + '_' + l.internacaoId;
   const docN = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b, visitaExistente),
                  alergia, isolamento: isolamento || l.isolamento || '', nsp, nspDet: nspDetSalvar(nsp), scores: { nsp: sc }, semAlteracoes: !!semAlteracoes, parcial };
   const docR = { id, tipo: 'ccih', ..._baseDoc(l, b, visitaExRonda), notif: { itens: [] }, isolamento, disp, semAlteracoes: !!semAlteracoes, parcial };
@@ -1113,6 +1112,73 @@ async function salvarVisitaUnica(semAlteracoes) {
   if (!l.ultimaRonda || visitaData >= l.ultimaRonda.data)
     Object.assign(novoLeito, { isolamento, disp, ultimaRonda: { data: visitaData, ...quem } });
   await _gravarDocs([docN, docR], novoLeito, 'visita');
+}
+
+// Lista do que falta na visita única: [{ txt, el }] (el = elemento a marcar em vermelho)
+function camposFaltandoVisita(nsp, alergia, isolamento, disp) {
+  const f = [], el = id => document.getElementById(id);
+  const grupo = nome => { const i = document.querySelector(`input[name="${nome}"]`); return i ? (i.closest('.linha-pergunta') || i.closest('.rg')) : null; };
+  const blocoRadio = nome => { const i = document.querySelector(`input[name="${nome}"]`); return i ? i.closest('.rg') : null; };
+  const data = (k, id, nome) => { if (disp._tem[k] && !disp[k] && (disp.nr || []).indexOf(k) < 0) f.push({ txt: nome + ' (ou "data não registrada")', el: el(id).closest('.fl') }); };
+  if (!gf('v-enf').trim()) f.push({ txt: 'enfermeiro(a) do plantão', el: el('v-enf') });
+  if (!isolamento) f.push({ txt: 'isolamento', el: blocoRadio('v-isol') });
+  if (!disp.elim) f.push({ txt: 'eliminação/SVD', el: blocoRadio('v-elim') });
+  if (disp.elim === 'SVD') {
+    data('svdData', 'v-svd-data', 'data de instalação da SVD');
+    if (!disp.svdCk) f.push({ txt: 'check-list de inserção da SVD', el: grupo('v-svd-ck') });
+  }
+  if (disp.cvc === null) f.push({ txt: 'cateter central (Sim/Não)', el: blocoRadio('v-cvc') });
+  if (disp.cvc) {
+    if (!disp.cvcTipo) f.push({ txt: 'tipo do cateter central', el: el('v-cvc-tipo').closest('.fl') });
+    data('cvcData', 'v-cvc-data', 'data de instalação do cateter central');
+    if (!disp.cvcCk) f.push({ txt: 'check-list de inserção do cateter central', el: grupo('v-cvc-ck') });
+    data('cvcCurativo', 'v-cvc-curativo', 'data do curativo');
+  }
+  if (disp.avp === null) f.push({ txt: 'AVP (Sim/Não)', el: blocoRadio('v-avp') });
+  if (disp.avp) data('avpData', 'v-avp-data', 'data da punção do AVP');
+  if (!disp.o2) f.push({ txt: 'O₂ / VM', el: blocoRadio('v-o2') });
+  if (disp.o2 === 'TOT' || disp.o2 === 'TQT') { data('vaData', 'v-va-data', 'data de instalação do TOT/TQT'); data('filtroData', 'v-filtro-data', 'data do filtro'); }
+  if (!alergia) f.push({ txt: 'alergia', el: grupo('v-alergia') });
+  nspVisiveis(ctxVisitaUnica()).forEach(it => {
+    if (!nsp[it.id]) f.push({ txt: it.texto, el: document.querySelector(`#v-nsp-itens .iras-item[data-nsp="${it.id}"]`) });
+  });
+  CFG.NSP_ITENS.filter(it => it.detalhe && nsp[it.id] === 'NC' && !(VIS.nspDet[it.id] || '').trim())
+    .forEach(it => f.push({ txt: it.falta || 'detalhe de "' + it.texto + '"', el: document.querySelector(`[data-det="${it.id}"]`) }));
+  return f;
+}
+function marcarFaltas(faltas) {
+  document.querySelectorAll('#t-visita .falta').forEach(e => e.classList.remove('falta'));
+  faltas.forEach(x => { if (x.el) x.el.classList.add('falta'); });
+  const prim = faltas.find(x => x.el);
+  if (prim) { const y = prim.el.getBoundingClientRect().top + window.scrollY - 90; window.scrollTo({ top: y, behavior: 'smooth' }); }
+  toast(`Falta preencher ${faltas.length} campo(s): ` + faltas.slice(0, 3).map(x => x.txt).join('; ') + (faltas.length > 3 ? '…' : ''), true);
+}
+// Respostas herdadas que o item não aceita mais (ex.: N/A retirado de Morse/Braden) são descartadas
+function limparRespostasNSP() {
+  CFG.NSP_ITENS.forEach(it => { if (VIS.nsp[it.id] === 'NA' && it.tipo !== 'cnc_na') delete VIS.nsp[it.id]; });
+}
+
+// ── Visita não realizada (paciente fora do leito, recusa…): registra o motivo ──
+function abrirNaoRealizada(mostrar) {
+  const box = document.getElementById('v-nr-box');
+  const abrir = mostrar === undefined ? box.style.display === 'none' : mostrar;
+  box.style.display = abrir ? '' : 'none';
+  if (abrir) document.getElementById('v-nr-motivo').focus();
+}
+async function salvarNaoRealizada() {
+  const bedId = visitaBedId, l = leito(bedId), b = BED[bedId];
+  if (!l.ocupado) { toast('Este leito não tem paciente.', true); return; }
+  const motivo = gf('v-nr-motivo').trim();
+  if (motivo.length < 3) { toast('Escreva o motivo da visita não realizada.', true); document.getElementById('v-nr-motivo').classList.add('falta'); return; }
+  const errosNotif = validarNotifs();
+  if (errosNotif.length) { toast(errosNotif[0], true); return; }
+  const id = visitaData + '_' + l.internacaoId;
+  const extra = { naoRealizada: true, motivoNaoRealizada: motivo.toUpperCase(), parcial: false, semAlteracoes: false };
+  const docN = { id, tipo: 'nsp', semana: semanaDe(visitaData).ini, frequencia: b.nspDiario ? 'diária' : 'semanal', ..._baseDoc(l, b, visitaExistente),
+                 alergia: '', isolamento: l.isolamento || '', nsp: {}, nspDet: {}, scores: { nsp: avaliarNSP([], {}) }, ...extra };
+  const docR = { id, tipo: 'ccih', ..._baseDoc(l, b, visitaExRonda), notif: { itens: [] }, isolamento: '', disp: {}, ...extra };
+  // o leito NÃO guarda esta visita como "última": a próxima herda da última visita realizada
+  await _gravarDocs([docN, docR], null, 'visita não realizada');
 }
 
 // Contexto dos itens NSP na visita única: o isolamento é o marcado agora (parte CCIH)
@@ -1131,6 +1197,8 @@ function preencherDisp(disp) {
   sf('v-avp-data', disp.avpData);
   setRadio('v-o2', disp.o2 || '');
   sf('v-va-data', disp.vaData); sf('v-filtro-data', disp.filtroData);
+  const nr = disp.nr || [];
+  DATAS_DISP.forEach(([k, id]) => { const c = document.getElementById(id + '-nr'); c.checked = nr.indexOf(k) >= 0; document.getElementById(id).disabled = c.checked; });
 }
 
 // Ronda nova de quem já teve ronda antes: oferece salvar "sem alterações"
@@ -1223,7 +1291,26 @@ function onMudaContexto() {
   atualizarScore();
 }
 
+// Datas dos dispositivos: campo do disp → id do campo na tela
+const DATAS_DISP = [['svdData', 'v-svd-data'], ['cvcData', 'v-cvc-data'], ['cvcCurativo', 'v-cvc-curativo'],
+                    ['avpData', 'v-avp-data'], ['vaData', 'v-va-data'], ['filtroData', 'v-filtro-data']];
+const nrMarcado = id => { const c = document.getElementById(id + '-nr'); return !!(c && c.checked); };
+function onMudaNR(cb) {
+  const inp = document.getElementById(cb.id.replace(/-nr$/, ''));
+  if (cb.checked) inp.value = '';
+  inp.disabled = cb.checked;
+  visitaSuja = true; esconderSemAlt(); atualizarDias(); atualizarScore();
+}
 function dispAtual() {
+  const d = _dispAtual();
+  // "data não registrada": lista dos campos de data marcados (só dos dispositivos presentes)
+  const tem = { svdData: d.elim === 'SVD', cvcData: d.cvc === true, cvcCurativo: d.cvc === true, avpData: d.avp === true,
+                vaData: d.o2 === 'TOT' || d.o2 === 'TQT', filtroData: d.o2 === 'TOT' || d.o2 === 'TQT' };
+  d.nr = DATAS_DISP.filter(([k, id]) => tem[k] && d[k] === '' && nrMarcado(id)).map(([k]) => k);
+  d._tem = tem;
+  return d;
+}
+function _dispAtual() {
   const elim = gRadio('v-elim'), cvc = gRadio('v-cvc'), avp = gRadio('v-avp'), o2 = gRadio('v-o2');
   const via = o2 === 'TOT' || o2 === 'TQT';
   return {
@@ -1549,22 +1636,24 @@ function linhaPlanilha(v) {
     if (it.detalhe) L['nsp_' + it.id + '_qual'] = (v.nspDet && v.nspDet[it.id]) || '';
   });
   Object.assign(L, { nsp_conformes: nv(s.conformes), nsp_nao_conformes: nv(s.naoConformes), nsp_conformidade_pct: nv(s.pct) },
-    _colsNotif(v), { observacoes: v.obs || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', visita_parcial: v.parcial ? 'Sim' : 'Não', visitador: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm) });
+    _colsNotif(v), { observacoes: v.obs || '', nao_realizada: v.naoRealizada ? 'Sim' : 'Não', motivo_nao_realizada: v.motivoNaoRealizada || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', visita_parcial: v.parcial ? 'Sim' : 'Não', visitador: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm) });
   return L;
 }
 
 // Ronda CCIH (aba RONDA_CCIH)
 function linhaRonda(v) {
-  const d = v.disp || {};
+  const d = v.disp || {}, nr = d.nr || [];
+    const dt = k => nr.indexOf(k) >= 0 ? 'não registrada' : fmtD(d[k]);
+  const ck = x => x === 'Fora' ? 'Inserido fora do hospital' : (x || '');
   return {
     ..._colsIdent(v), isolamento: v.isolamento,
-    eliminacao: d.elim || '', svd_instalacao: fmtD(d.svdData), svd_dias: diasDesde(d.svdData, v.data) || '', svd_checklist: d.svdCk || '',
-    cvc: d.cvc === true ? 'Sim' : d.cvc === false ? 'Não' : '', cvc_tipo: d.cvcTipo || '', cvc_instalacao: fmtD(d.cvcData), cvc_dias: diasDesde(d.cvcData, v.data) || '',
-    cvc_checklist: d.cvcCk || '', cvc_curativo: fmtD(d.cvcCurativo),
-    avp: d.avp === true ? 'Sim' : d.avp === false ? 'Não' : '', avp_puncao: fmtD(d.avpData), avp_dias: diasDesde(d.avpData, v.data) || '',
-    o2_vm: d.o2 || '', via_aerea_instalacao: fmtD(d.vaData), via_aerea_dias: diasDesde(d.vaData, v.data) || '', filtro_data: fmtD(d.filtroData),
+    eliminacao: d.elim || '', svd_instalacao: dt('svdData'), svd_dias: diasDesde(d.svdData, v.data) || '', svd_checklist: ck(d.svdCk),
+    cvc: d.cvc === true ? 'Sim' : d.cvc === false ? 'Não' : '', cvc_tipo: d.cvcTipo || '', cvc_instalacao: dt('cvcData'), cvc_dias: diasDesde(d.cvcData, v.data) || '',
+    cvc_checklist: ck(d.cvcCk), cvc_curativo: dt('cvcCurativo'),
+    avp: d.avp === true ? 'Sim' : d.avp === false ? 'Não' : '', avp_puncao: dt('avpData'), avp_dias: diasDesde(d.avpData, v.data) || '',
+    o2_vm: d.o2 || '', via_aerea_instalacao: dt('vaData'), via_aerea_dias: diasDesde(d.vaData, v.data) || '', filtro_data: dt('filtroData'),
     ..._colsNotif(v),
-    observacoes: v.obs || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', ronda_parcial: v.parcial ? 'Sim' : 'Não',
+    observacoes: v.obs || '', nao_realizada: v.naoRealizada ? 'Sim' : 'Não', motivo_nao_realizada: v.motivoNaoRealizada || '', sem_alteracoes: v.semAlteracoes ? 'Sim' : 'Não', ronda_parcial: v.parcial ? 'Sim' : 'Não',
     responsavel: v.autorNome || v.autor, salvo_em: fmtDH(v.salvoEm)
   };
 }
@@ -1754,7 +1843,9 @@ async function renderIndNSP(de, ate, setor, cont) {
   let vis = await Store.range('nsp_visitas', 'data', de, ate);
   if (setor !== 'todos') vis = vis.filter(v => v.setor === setor);
   vis.sort((a, b) => (a.data + a.bedId).localeCompare(b.data + b.bedId));
-  IND = { tipo: 'nsp', docs: vis, de, ate, setor };
+  IND = { tipo: 'nsp', docs: vis.slice(), de, ate, setor };
+  const nNaoReal = vis.filter(v => v.naoRealizada).length;
+  vis = vis.filter(v => !v.naoRealizada);          // não realizada não entra na conformidade
   if (!vis.length) { cont.innerHTML = `<div class="ind-vazio">Nenhuma busca ativa NSP registrada entre ${fmtD(de)} e ${fmtD(ate)}.</div>`; return; }
 
   const n = vis.length;
@@ -1802,6 +1893,7 @@ async function renderIndNSP(de, ate, setor, cont) {
   }).join('');
 
   cont.innerHTML = `
+    ${nNaoReal ? `<p class="hint">🚫 ${nNaoReal} visita(s) não realizada(s) no período (fora da conformidade; motivo na planilha e no CSV).</p>` : ''}
     <p class="hint">Busca ativa NSP (${CFG.NSP_DIARIO ? 'diária' : 'semanal'}) · ${fmtD(de)} a ${fmtD(ate)}${setor !== 'todos' ? ' · ' + esc(SETOR[setor].nome) : ''}. IC 95% pelo método de Wilson.</p>
     <div class="ind-grid">
       ${cardInd('Buscas ativas NSP', n, `${pacientes} pacientes · ${dias} dia(s)`)}
@@ -1844,6 +1936,9 @@ const DISP_CCIH = [
 // Só contam dispositivos de pacientes que estão nos pacientes-dia daquele dia.
 // rondasAntes: rondas anteriores ao período (para herdar no começo dele).
 function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes, nomes) {
+  // visita não realizada não é ronda: o dia herda da última ronda feita
+  const naoRealizadas = rondas.filter(r => r.naoRealizada && (setorId === 'todos' || r.setor === setorId)).length;
+  rondas = rondas.filter(r => !r.naoRealizada); rondasAntes = (rondasAntes || []).filter(r => !r.naoRealizada);
   const fim = ate < hojeISO() ? ate : hojeISO();
   const noSetor = s => setorId === 'todos' || s === setorId;
   const ocupDia = {}; ocups.forEach(o => { ocupDia[o.data] = o.pacientes || {}; });
@@ -1943,8 +2038,9 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes, nomes) {
     if (d.cvc && d.cvcCk) ep.CVC[r.internacaoId + '|' + (d.cvcData || '')] = d.cvcCk;
   });
   const ck = {};
-  Object.keys(ep).forEach(k => { const v = Object.values(ep[k]); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
-  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, diasInterpolados, herdados, semInfo, dev, isol, ck, rs, porDia };
+  // "Inserido fora do hospital" não entra na adesão ao check-list
+  Object.keys(ep).forEach(k => { const v = Object.values(ep[k]).filter(x => x !== 'Fora'); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
+  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, diasInterpolados, herdados, semInfo, dev, isol, ck, rs, porDia, naoRealizadas };
 }
 
 function fmtTaxa(x, n) { return n ? (100 * x / n).toFixed(1).replace('.', ',') + '%' : '–'; }
@@ -1971,7 +2067,7 @@ async function renderIndCCIH(de, ate, setor, cont) {
   const avisoCob = R.pacDia && cob < 0.95
     ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Nos <b>${R.herdados}</b> paciente(s)-dia sem ronda, isolamento e dispositivos foram <b>herdados da última ronda</b> do paciente.${R.semInfo ? ` <b>${R.semInfo}</b> paciente(s)-dia sem nenhuma ronda anterior entraram sem dispositivo (taxa pode estar subestimada).` : ''}</div>` : '';
   const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem pacientes-dia (sem censo das 17h, ninguém abriu o painel nem fez ronda).</div>` : '';
-  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um contado uma vez)` : ''}${R.diasInterpolados ? `; <b>preenchido</b> em ${R.diasInterpolados} dia(s) sem nenhum registro (ex.: fim de semana), com os pacientes internados antes e depois` : ''}.</p>`;
+  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um contado uma vez)` : ''}${R.diasInterpolados ? `; <b>preenchido</b> em ${R.diasInterpolados} dia(s) sem nenhum registro (ex.: fim de semana), com os pacientes internados antes e depois` : ''}.${R.naoRealizadas ? ` 🚫 ${R.naoRealizadas} visita(s) não realizada(s) no período (o dia herda a última ronda).` : ''}</p>`;
   const nt = _blocoNotifs(R.rs);
   const ckS = R.ck.SVD.s + R.ck.CVC.s, ckN = R.ck.SVD.n + R.ck.CVC.n;
 
@@ -2277,6 +2373,9 @@ function ligarEventos() {
     setorAtivo = b.dataset.setor; renderPainel();
   });
   document.getElementById('v-nsp-itens').addEventListener('click', aoClicarResposta);
+  ['change', 'click', 'input'].forEach(t => document.getElementById('t-visita').addEventListener(t, ev => {
+    const f = ev.target.closest && ev.target.closest('.falta'); if (f) f.classList.remove('falta');
+  }));
   document.getElementById('v-nsp-itens').addEventListener('input', ev => {
     const el = ev.target.closest('[data-det]'); if (!el) return;
     VIS.nspDet[el.dataset.det] = el.value; visitaSuja = true; esconderSemAlt();

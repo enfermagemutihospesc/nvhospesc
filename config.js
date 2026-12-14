@@ -110,9 +110,9 @@
       { id: 'pulseira',         grupo: 'Identificação do paciente', texto: 'Pulseira de identificação', tipo: 'cnc', notif: 'Identificação de paciente' },
       { id: 'pulseira_alergia', grupo: 'Identificação do paciente', texto: 'Pulseira vermelha de alergia', tipo: 'cnc', notif: 'Identificação de paciente', se: 'alergia' },
       { id: 'isol_sinal',       grupo: 'Precauções / isolamento',   texto: 'Sinalização de precaução/isolamento no leito', tipo: 'cnc', notif: 'Falha de processo', se: 'isolamento' },
-      { id: 'queda_sinal',      grupo: 'Prevenção de quedas',       texto: 'Risco de queda avaliado e sinalizado conforme protocolo', tipo: 'cnc_na', notif: 'Falha de processo' },
+      { id: 'queda_sinal',      grupo: 'Prevenção de quedas',       texto: 'Risco de queda avaliado e sinalizado conforme protocolo', tipo: 'cnc', notif: 'Falha de processo' },
       { id: 'grades',           grupo: 'Prevenção de quedas',       texto: 'Grades elevadas / leito na posição mais baixa', tipo: 'cnc_na', notif: 'Falha de processo' },
-      { id: 'lpp',              grupo: 'Prevenção de LPP',          texto: 'Medidas de prevenção de LPP (mudança de decúbito, superfície de suporte)', tipo: 'cnc_na', notif: 'Falha de processo' },
+      { id: 'lpp',              grupo: 'Prevenção de LPP',          texto: 'Medidas de prevenção de LPP (mudança de decúbito, superfície de suporte)', tipo: 'cnc', notif: 'Falha de processo' },
       { id: 'infusao_rotulo',   grupo: 'Medicação segura',          texto: 'Soluções/medicamentos em infusão com rótulo de identificação', tipo: 'cnc_na', notif: 'Falha na cadeia medicamentosa' },
       { id: 'equipos',          grupo: 'Medicação segura',          texto: 'Equipos', tipo: 'cnc_na', notif: 'Falha de processo',
         detalhe: 'Qual equipo não está conforme? (ex.: equipo de soro sem data de troca)', falta: 'qual equipo está não conforme' },   // "detalhe": campo de texto que abre no Não conforme
