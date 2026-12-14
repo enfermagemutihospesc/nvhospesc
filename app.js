@@ -1859,7 +1859,7 @@ async function renderIndNSP(de, ate, setor, cont) {
   let cardRotina = cardInd('Semanas com busca ativa', nSem, `média de ${mediaSem} pacientes visitados por semana`);
   if (CFG.NSP_DIARIO) {
     const [ron, ocups, pdias, nomes] = await Promise.all([Store.range('ccih_rondas', 'data', de, ate), Store.range('nsp_ocupacao', 'data', de, ate), Store.range('nsp_pacdia', 'data', de, ate), _nomesInternacoes(de, ate)]);
-    const pd = _calcCCIH(ron, ocups, pdias, de, ate, setor, [], nomes).pacDia;
+    const pd = _calcCCIH(ron, ocups, pdias, de, ate, setor, [], nomes).pacInternados;
     const nDia = new Set(vis.map(v => v.data + '|' + v.internacaoId)).size;
     cardRotina = cardInd('Cobertura da busca ativa', pct(nDia, pd), `${nDia} de ${pd} pacientes-dia`, corPct(nDia, pd));
   }
@@ -1998,26 +1998,29 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes, nomes) {
     }
   }
   // 3) contagem
-  let pacDia = 0, nRondas = 0, diasSemReg = 0, diasOficial = 0, diasEstimados = 0, diasInterpolados = 0, herdados = 0, semInfo = 0;
+  // PACIENTES-DIA = pacientes que RECEBERAM VISITA (ronda) no dia. Dia sem visita não entra:
+  // numerador (dispositivos) e denominador vêm dos mesmos pacientes avaliados.
+  // "Internados" (censo 17h ou estimativa acima) serve só para a COBERTURA das visitas.
+  let pacInternados = 0, pacDia = 0, nRondas = 0, diasSemReg = 0, diasOficial = 0, diasEstimados = 0, diasInterpolados = 0, herdados = 0, semInfo = 0;
   const regs = [], porDia = [];
   dias.forEach(d => {
     const doDia = rondaDia[d] || [];
     const obs = {}; doDia.forEach(r => { obs[r.internacaoId] = r; });
     const p = pres[d], pd = pdiaDia[d];
-    const dia = { data: d, fonte: fonte[d] || 'sem registro', pacDia: 0, rondas: 0, herdados: 0, semInfo: 0 };
+    const dia = { data: d, fonte: fonte[d] || 'sem registro', internados: 0, pacDia: 0, rondas: 0, herdados: 0, semInfo: 0 };
     if (!p) diasSemReg++;
     else {
       const ids = Object.keys(p).filter(id => noSetor(p[id]));
-      if (fonte[d] === 'oficial_contagem') dia.pacDia = setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
-      else dia.pacDia = ids.length;
+      if (fonte[d] === 'oficial_contagem') dia.internados = setorId === 'todos' ? (pd.total || 0) : ((pd.porSetor || {})[setorId] || 0);
+      else dia.internados = ids.length;
       if (fonte[d].indexOf('oficial') === 0) diasOficial++; else if (fonte[d] === 'interpolado') diasInterpolados++; else diasEstimados++;
-      ids.forEach(id => {
-        if (obs[id]) { regs.push(obs[id]); dia.rondas++; }
-        else if (ultima[id]) { regs.push({ ...ultima[id], data: d, herdado: true, herdadoDe: ultima[id].data }); dia.herdados++; }
-        else dia.semInfo++;
-      });
+      ids.forEach(id => { if (!obs[id]) dia.semInfo++; });            // internados sem visita no dia
     }
-    pacDia += dia.pacDia; nRondas += dia.rondas; herdados += dia.herdados; semInfo += dia.semInfo;
+    // visitados: toda ronda real do dia no setor (uma por paciente, mesmo nome conta uma vez)
+    const vistos = {};
+    doDia.forEach(r => { if (!noSetor(r.setor)) return; const k = nomeDe[r.internacaoId] || r.internacaoId; if (!vistos[k]) { vistos[k] = 1; regs.push(r); dia.rondas++; } });
+    dia.pacDia = dia.rondas;
+    pacInternados += dia.internados; pacDia += dia.pacDia; nRondas += dia.rondas; semInfo += dia.semInfo;
     porDia.push(dia);
     doDia.forEach(r => { ultima[r.internacaoId] = r; });
   });
@@ -2040,7 +2043,7 @@ function _calcCCIH(rondas, ocups, pdias, de, ate, setorId, rondasAntes, nomes) {
   const ck = {};
   // "Inserido fora do hospital" não entra na adesão ao check-list
   Object.keys(ep).forEach(k => { const v = Object.values(ep[k]).filter(x => x !== 'Fora'); ck[k] = { s: v.filter(x => x === 'Sim').length, n: v.length }; });
-  return { pacDia, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, diasInterpolados, herdados, semInfo, dev, isol, ck, rs, porDia, naoRealizadas };
+  return { pacDia, pacInternados, nRondas, diasSemReg, nDias, diasOficial, diasEstimados, diasInterpolados, herdados, semInfo, dev, isol, ck, rs, porDia, naoRealizadas };
 }
 
 function fmtTaxa(x, n) { return n ? (100 * x / n).toFixed(1).replace('.', ',') + '%' : '–'; }
@@ -2063,11 +2066,11 @@ async function renderIndCCIH(de, ate, setor, cont) {
   IND = { tipo: 'ccih', docs: R.rs, de, ate, setor };
   if (!R.rs.length && !R.pacDia) { cont.innerHTML = `<div class="ind-vazio">Nenhuma ronda CCIH registrada entre ${fmtD(de)} e ${fmtD(ate)}.</div>`; return; }
 
-  const cob = R.pacDia ? R.nRondas / R.pacDia : 0;
-  const avisoCob = R.pacDia && cob < 0.95
-    ? `<div class="aviso-ind">⚠ A ronda cobriu <b>${pct(R.nRondas, R.pacDia)}</b> dos pacientes-dia. Nos <b>${R.herdados}</b> paciente(s)-dia sem ronda, isolamento e dispositivos foram <b>herdados da última ronda</b> do paciente.${R.semInfo ? ` <b>${R.semInfo}</b> paciente(s)-dia sem nenhuma ronda anterior entraram sem dispositivo (taxa pode estar subestimada).` : ''}</div>` : '';
-  const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem pacientes-dia (sem censo das 17h, ninguém abriu o painel nem fez ronda).</div>` : '';
-  const fontePD = `<p class="hint">Pacientes-dia: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um contado uma vez)` : ''}${R.diasInterpolados ? `; <b>preenchido</b> em ${R.diasInterpolados} dia(s) sem nenhum registro (ex.: fim de semana), com os pacientes internados antes e depois` : ''}.${R.naoRealizadas ? ` 🚫 ${R.naoRealizadas} visita(s) não realizada(s) no período (o dia herda a última ronda).` : ''}</p>`;
+  const cob = R.pacInternados ? R.nRondas / R.pacInternados : 0;
+  const avisoCob = R.pacInternados && cob < 0.95
+    ? `<div class="aviso-ind">⚠ As visitas cobriram <b>${pct(R.nRondas, R.pacInternados)}</b> dos pacientes internados (${R.nRondas} de ${R.pacInternados} pacientes-dia). Os indicadores abaixo consideram <b>só os pacientes visitados</b>.</div>` : '';
+  const avisoReg = R.diasSemReg ? `<div class="aviso-ind">⚠ ${R.diasSemReg} de ${R.nDias} dia(s) do período sem registro de internados (sem censo das 17h, ninguém abriu o painel nem fez visita): a cobertura desses dias não pôde ser calculada.</div>` : '';
+  const fontePD = `<p class="hint"><b>Pacientes-dia = pacientes que receberam visita no dia</b> (dia sem visita não entra). Internados, para a cobertura: <b>censo oficial do NIR às 17h</b> em ${R.diasOficial} dia(s)${R.diasEstimados ? `; <b>estimado pelo app</b> em ${R.diasEstimados} dia(s) sem censo das 17h (pacientes no painel + rondas, cada um contado uma vez)` : ''}${R.diasInterpolados ? `; <b>preenchido</b> em ${R.diasInterpolados} dia(s) sem nenhum registro (ex.: fim de semana), com os pacientes internados antes e depois` : ''}.${R.naoRealizadas ? ` 🚫 ${R.naoRealizadas} visita(s) não realizada(s) no período (não entram nos pacientes-dia).` : ''}</p>`;
   const nt = _blocoNotifs(R.rs);
   const ckS = R.ck.SVD.s + R.ck.CVC.s, ckN = R.ck.SVD.n + R.ck.CVC.n;
 
@@ -2085,8 +2088,8 @@ async function renderIndCCIH(de, ate, setor, cont) {
     <p class="hint">Ronda CCIH (diária) · ${fmtD(de)} a ${fmtD(ate)}${setor !== 'todos' ? ' · ' + esc(SETOR[setor].nome) : ''}. Taxa de utilização = dispositivo-dia ÷ pacientes-dia × 100.</p>
     ${avisoCob}${avisoReg}${fontePD}
     <div class="ind-grid">
-      ${cardInd('Pacientes-dia', R.pacDia, `${R.nDias} dia(s) no período`)}
-      ${cardInd('Rondas CCIH', R.nRondas, `cobertura ${pct(R.nRondas, R.pacDia)} dos pacientes-dia`, corPct(R.nRondas, R.pacDia))}
+      ${cardInd('Pacientes-dia (visitados)', R.pacDia, `${R.nDias} dia(s) no período`)}
+      ${cardInd('Cobertura das visitas', pct(R.nRondas, R.pacInternados), `${R.nRondas} de ${R.pacInternados} pacientes-dia internados`, corPct(R.nRondas, R.pacInternados))}
       ${cardInd('Utilização de SVD', fmtTaxa(R.dev.SVD.dia, R.pacDia), `${R.dev.SVD.dia} SVD-dia`)}
       ${cardInd('Utilização de CVC', fmtTaxa(R.dev.CVC.dia, R.pacDia), `${R.dev.CVC.dia} CVC-dia`)}
       ${cardInd('Utilização de VM', fmtTaxa(R.dev.TOT.dia, R.pacDia), `${R.dev.TOT.dia} VM-dia (TOT)`)}
@@ -2103,7 +2106,7 @@ async function renderIndCCIH(de, ate, setor, cont) {
     ${nt.html}
     ${porSetor.length ? `<div class="ind-grupo"><div class="ind-grupo-t">🏥 Por setor</div>
       <div class="tab-wrap"><table class="tab-simples"><thead><tr><th>Setor</th><th>Pacientes-dia</th><th>Cobertura da ronda</th><th>SVD</th><th>CVC</th><th>VM</th></tr></thead><tbody>
-      ${porSetor.map(x => `<tr><td>${esc(x.s.nome)}</td><td>${x.c.pacDia}</td><td class="${corPct(x.c.nRondas, x.c.pacDia)}">${pct(x.c.nRondas, x.c.pacDia)}</td>
+      ${porSetor.map(x => `<tr><td>${esc(x.s.nome)}</td><td>${x.c.pacDia}</td><td class="${corPct(x.c.nRondas, x.c.pacInternados)}">${pct(x.c.nRondas, x.c.pacInternados)}</td>
         <td>${fmtTaxa(x.c.dev.SVD.dia, x.c.pacDia)}</td><td>${fmtTaxa(x.c.dev.CVC.dia, x.c.pacDia)}</td><td>${fmtTaxa(x.c.dev.TOT.dia, x.c.pacDia)}</td></tr>`).join('')}
       </tbody></table></div><p class="hint">Valores das colunas SVD, CVC e VM = taxa de utilização no setor.</p></div>` : ''}`;
 }
