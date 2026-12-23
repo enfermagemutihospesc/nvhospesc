@@ -44,7 +44,7 @@
  */
 
 const CFG = {
-  FIREBASE_API_KEY: '',      // mesma apiKey do config.js (projeto Firebase deste sistema)
+  FIREBASE_API_KEY: '',      // chave PRÓPRIA do Apps Script (restrita a Identity Toolkit + Token Service, sem restrição de site). Antes era a do config.js
   PLANILHA_DESTINO_ID: '',   // planilha onde ficam as buscas ativas (PREENCHER)
   CENSO_PLANILHA_ID: '',     // planilha do censo do NIR (PREENCHER)
   CENSO_ABA: 'CENSO',
@@ -61,7 +61,10 @@ const CFG = {
   HORA_CENSO: 8,             // atualização do painel pelo censo (08h – o NIR às vezes só atualiza depois das 07h)
   HORA_PACIENTES_DIA: 17,    // contagem oficial de pacientes-dia (17h)
   ABA_PACIENTES_DIA: 'PACIENTES_DIA',
-  EMAIL_AVISO: ''            // e-mail que recebe aviso se o automático falhar ou travar (vazio = sem e-mail)
+  EMAIL_AVISO: '',           // e-mail que recebe aviso se o automático falhar ou travar (vazio = sem e-mail)
+
+  // ── LGPD ──
+  MESES_IDENTIFICADO: 12     // depois disso, o nome do paciente vira iniciais + código (app e planilhas). Indicadores não mudam.
 };
 
 function doGet() {
@@ -73,6 +76,8 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const email = _verificarToken(req.idToken);
     if (!email) return _json({ status: 'erro', msg: 'Sessão inválida. Entre novamente no app.' });
+    // Só quem tem perfil ATIVO no app (não basta ter uma conta no Firebase)
+    if (!_perfilAtivo(req.idToken, email)) return _json({ status: 'erro', msg: 'Acesso não autorizado. Peça o cadastro ao NSP.' });
 
     switch (req.action) {
       case 'nsp_visita':    return _json(_upsertVisita(req.registro, email, CFG.ABA_VISITAS));
@@ -416,6 +421,167 @@ function _uid() { return Date.now().toString(36) + Math.random().toString(36).sl
 function _avisar(assunto, texto) {
   if (!CFG.EMAIL_AVISO) return;
   try { MailApp.sendEmail(CFG.EMAIL_AVISO, '[Busca Ativa NSP] ' + assunto, texto); } catch (e) { Logger.log('E-mail: ' + e); }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SEGURANÇA E LGPD
+// ════════════════════════════════════════════════════════════════════════════
+
+// Perfil ativo no app: lê usuario__<email> no Firestore com o login de quem chamou
+// (as regras deixam cada um ler o próprio perfil). Guardado 10 min em cache.
+function _perfilAtivo(idToken, email) {
+  const cache = CacheService.getScriptCache(), chave = 'pf_' + Utilities.base64EncodeWebSafe(email).slice(0, 60);
+  const c = cache.get(chave);
+  if (c) return c === '1';
+  let ok = false;
+  try {
+    const cfg = _cfgApp();
+    if ((cfg.ADMIN_EMAILS || []).map(function (x) { return String(x).toLowerCase(); }).indexOf(email) >= 0) ok = true;
+    else {
+      const url = 'https://firestore.googleapis.com/v1/projects/' + cfg.FIREBASE.projectId + '/databases/(default)/documents/' +
+                  (cfg.COLECAO || 'busca_ativa_nsp') + '/' + encodeURIComponent('usuario__' + email);
+      const r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + idToken }, muteHttpExceptions: true });
+      if (r.getResponseCode() === 200) {
+        const d = _deFsCampos(JSON.parse(r.getContentText()).fields || {});
+        ok = d.ativo === true;
+      }
+    }
+  } catch (e) { Logger.log('perfil: ' + e); return false; }
+  cache.put(chave, ok ? '1' : '0', 600);
+  return ok;
+}
+function _cfgApp() {
+  const win = {};
+  (new Function('window', _baixarApp('config.js')))(win);
+  if (!win.NSP_CONFIG) throw new Error('config.js do app não pôde ser lido.');
+  return win.NSP_CONFIG;
+}
+
+// Pseudônimo: iniciais + código de 4 letras. "MARIA DA SILVA" → "MDS-3F9A".
+// O mesmo nome dá sempre o mesmo código (a contagem de pacientes-dia que junta
+// duplicados do NIR continua igual), e o código não permite voltar ao nome
+// (usa uma chave secreta guardada só nas Propriedades do script).
+function _chaveNomeTxt(nome, core) { return core.norm(String(nome || '')).replace(/[^A-Z0-9]+/g, ' ').trim(); }
+function _pseudo(nome, core) {
+  const t = _chaveNomeTxt(nome, core);
+  if (!t || _jaPseudo(nome)) return String(nome || '');
+  const props = PropertiesService.getScriptProperties();
+  let sal = props.getProperty('LGPD_SAL');
+  if (!sal) { sal = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('LGPD_SAL', sal); }
+  const h = Utilities.computeHmacSha256Signature(t, sal).slice(0, 2)
+    .map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('').toUpperCase();
+  return t.split(' ').map(function (w) { return w[0]; }).join('') + '-' + h;
+}
+function _jaPseudo(v) { return /^[A-Z0-9]{0,12}-[0-9A-F]{4}$/.test(String(v || '')); }
+
+// Rode UMA vez (▶ Executar): cria o gatilho diário (03h) da anonimização.
+function instalarGatilhoLGPD() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'anonimizarAntigos') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('anonimizarAntigos').timeBased().everyDays(1).atHour(3).nearMinute(0).create();
+  Logger.log('Gatilho da anonimização criado (todo dia às 03h). Prazo: ' + CFG.MESES_IDENTIFICADO + ' meses.');
+}
+
+// Todo dia: registros com mais de MESES_IDENTIFICADO meses ficam só com o pseudônimo (iniciais + código).
+function anonimizarAntigos() {
+  const A = _auto();
+  const corte = Utilities.formatDate(new Date(new Date().setMonth(new Date().getMonth() - CFG.MESES_IDENTIFICADO)), A.tz, 'yyyy-MM-dd');
+  let n = 0;
+  ['visita__', 'ronda__', 'mov__'].forEach(function (pref) {
+    const docs = _fsListar(A, pref, pref + corte);
+    const upd = {};
+    Object.keys(docs).forEach(function (id) {
+      const d = docs[id];
+      if (d.pac && !d.anonimizado) upd[id] = { pac: _pseudo(d.pac, A.core), hd: '', anonimizado: true };
+    });
+    n += _fsAtualizarCampos(A, upd);
+  });
+  // pacientes-dia: chaves "nc_NOME" (quem só estava no censo) viram "nc_<pseudônimo>"
+  const pd = _fsListar(A, 'pdia__', 'pdia__' + corte), updPd = {};
+  Object.keys(pd).forEach(function (id) {
+    const p = pd[id].pacientes || {}, novo = {}; let mudou = false;
+    Object.keys(p).forEach(function (k) {
+      if (k.indexOf('nc_') === 0 && !/^nc_[A-Z0-9]{0,12}_[0-9A-F]{4}$/.test(k)) {
+        novo['nc_' + _pseudo(k.slice(3).replace(/_/g, ' '), A.core).replace(/[^A-Z0-9]+/g, '_')] = p[k]; mudou = true;
+      } else novo[k] = p[k];
+    });
+    if (mudou) updPd[id] = { pacientes: novo };
+  });
+  n += _fsAtualizarCampos(A, updPd);
+  const linhas = _anonimizarPlanilha(corte, false, A.core);
+  Logger.log('Anonimização (antes de ' + corte + '): ' + n + ' registro(s) no app, ' + linhas + ' linha(s) nas planilhas.');
+}
+
+// Rode UMA vez: apaga a hipótese diagnóstica (HD) de TODOS os registros já gravados.
+function limparHDAgora() {
+  const A = _auto();
+  let n = 0;
+  ['visita__', 'ronda__', 'mov__', 'leito__'].forEach(function (pref) {
+    const docs = _fsListar(A, pref, pref + '\uf8ff'), upd = {};
+    Object.keys(docs).forEach(function (id) { if (docs[id].hd) upd[id] = { hd: '' }; });
+    n += _fsAtualizarCampos(A, upd);
+  });
+  const c = _fsLer(A, ['config__censo'])['config__censo'];
+  if (c && c.leitos) {
+    let mudou = false;
+    Object.keys(c.leitos).forEach(function (b) { if (c.leitos[b].hd) { c.leitos[b].hd = ''; mudou = true; } });
+    if (mudou) n += _fsAtualizarCampos(A, { 'config__censo': { leitos: c.leitos } });
+  }
+  const linhas = _anonimizarPlanilha('', true, A.core);
+  Logger.log('HD apagado: ' + n + ' registro(s) no app, ' + linhas + ' célula(s) nas planilhas.');
+}
+
+// Planilhas BUSCA_ATIVA, RONDA_CCIH e MOVIMENTOS: nome → pseudônimo (linhas antes do corte) e/ou HD apagado
+function _anonimizarPlanilha(corte, soHD, core) {
+  if (!CFG.PLANILHA_DESTINO_ID) return 0;
+  const ss = SpreadsheetApp.openById(CFG.PLANILHA_DESTINO_ID);
+  let n = 0;
+  [CFG.ABA_VISITAS, CFG.ABA_RONDAS, CFG.ABA_MOVIMENTOS].forEach(function (nome) {
+    const aba = ss.getSheetByName(nome);
+    if (!aba || aba.getLastRow() < 2) return;
+    const dados = aba.getDataRange().getValues(), cab = dados[0].map(String);
+    const cPac = cab.indexOf('paciente') >= 0 ? cab.indexOf('paciente') : cab.indexOf('pac'), cHd = cab.indexOf('hd'), cData = cab.indexOf('data');
+    let mudou = false;
+    for (var i = 1; i < dados.length; i++) {
+      if (cHd >= 0 && dados[i][cHd] !== '') { dados[i][cHd] = ''; mudou = true; n++; }
+      if (soHD || cPac < 0 || cData < 0) continue;
+      const v = dados[i][cData];
+      let iso = '';
+      if (Object.prototype.toString.call(v) === '[object Date]') iso = Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      else { const m = String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/); iso = m ? m[3] + '-' + m[2] + '-' + m[1] : String(v).slice(0, 10); }
+      const pac = String(dados[i][cPac] || '');
+      if (iso && iso < corte && pac && !_jaPseudo(pac)) { dados[i][cPac] = _pseudo(pac, core); mudou = true; n++; }
+    }
+    if (mudou) aba.getRange(1, 1, dados.length, cab.length).setValues(dados);
+  });
+  return n;
+}
+
+// Firestore: lista os documentos cujo ID começa no intervalo [de, ate)
+function _fsListar(A, de, ate) {
+  const nome = function (id) { return _fsNome(A, id); };
+  const r = UrlFetchApp.fetch(_fsUrl(A, ':runQuery'), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + A.token },
+    payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: A.colecao }], where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: nome(de) } } },
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: { referenceValue: nome(ate) } } }] } } } })
+  });
+  if (r.getResponseCode() !== 200) throw new Error('Firestore (consulta): ' + r.getContentText().slice(0, 300));
+  const out = {};
+  JSON.parse(r.getContentText()).forEach(function (x) { if (x.document) out[x.document.name.split('/').pop()] = _deFsCampos(x.document.fields || {}); });
+  return out;
+}
+// Firestore: altera só os campos informados de cada documento ({ id: { campo: valor } })
+function _fsAtualizarCampos(A, docs) {
+  const ids = Object.keys(docs);
+  for (var i = 0; i < ids.length; i += 400) {
+    const writes = ids.slice(i, i + 400).map(function (id) {
+      return { update: { name: _fsNome(A, id), fields: _fsCampos(docs[id]) }, updateMask: { fieldPaths: Object.keys(docs[id]) } };
+    });
+    const r = UrlFetchApp.fetch(_fsUrl(A, ':commit'), { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + A.token }, payload: JSON.stringify({ writes: writes }) });
+    if (r.getResponseCode() !== 200) throw new Error('Firestore (gravação): ' + r.getContentText().slice(0, 300));
+  }
+  return ids.length;
 }
 
 // ── utilitários ───────────────────────────────────────────────────────────────

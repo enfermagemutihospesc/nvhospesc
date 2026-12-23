@@ -44,7 +44,10 @@ service cloud.firestore {
       allow update: if (doc.matches('usuario__.*') && ehAdmin())
                     || (request.auth != null && doc == 'usuario__' + emailAtual()
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['senhaTrocada']))
-                    || (!doc.matches('usuario__.*') && !doc.matches('mov__.*') && ehAtivo());
+                    || (!doc.matches('usuario__.*') && !doc.matches('mov__.*') && ehAtivo())
+                    // LGPD: no histórico (mov__) só se pode trocar o nome por iniciais e apagar o HD
+                    || (doc.matches('mov__.*') && ehAtivo()
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pac', 'hd', 'anonimizado']));
     }
 
     // Qualquer outra coisa fica fechada

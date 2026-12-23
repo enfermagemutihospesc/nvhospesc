@@ -359,14 +359,30 @@ async function aoMudarAuth(user) {
   irPainel();
 }
 
-function fazerLogout() {
-  if (!confirm('Sair do sistema?')) return;
+// Sair = encerrar a sessão E apagar do aparelho tudo o que o app guardou (pacientes,
+// visitas, fila de envio). Antes, tenta mandar o que estiver pendente.
+async function fazerLogout() {
+  if (!confirm('Sair do sistema?\n\nOs dados guardados neste aparelho serão apagados.')) return;
   if (modoLocal) { location.href = location.pathname; return; }
-  if (_outbox().length || _sincPendente) {
-    if (!confirm('Há dados ainda não enviados ao servidor. Se sair agora, eles só serão enviados quando você entrar de novo neste aparelho. Sair mesmo assim?')) return;
-  }
-  if (!navigator.onLine) { toast('Sem internet: para entrar de novo será preciso conexão. Saída cancelada.', true); return; }
-  if (auth) auth.signOut();
+  if (!navigator.onLine) { toast('Sem internet: conecte-se para enviar o que falta antes de sair.', true); return; }
+  showLoading('Enviando o que falta...');
+  let pendente = false;
+  try { await descarregarOutbox(); } catch (e) {}
+  try { await Promise.race([db.waitForPendingWrites(), new Promise((_, n) => setTimeout(() => n(new Error('tempo')), 12000))]); } catch (e) { pendente = true; }
+  let hmPend = 0; try { hmPend = JSON.parse(localStorage.getItem('nsp_hm_pend') || '[]').length; } catch (e) {}
+  hideLoading();
+  if ((pendente || _outbox().length || hmPend) &&
+      !confirm('Ainda há registros que NÃO chegaram ao servidor. Se sair agora, eles serão PERDIDOS.\n\nSair mesmo assim?')) return;
+  await apagarDadosLocais();
+}
+
+async function apagarDadosLocais() {
+  showLoading('Saindo e apagando os dados deste aparelho...');
+  try { if (auth) await auth.signOut(); } catch (e) {}
+  try { if (db) { await db.terminate(); await db.clearPersistence(); } } catch (e) { console.warn('limpar cache:', e); }
+  try { Object.keys(localStorage).forEach(k => { if (k.indexOf('nsp_') === 0 || k.indexOf('hm_') === 0) localStorage.removeItem(k); }); } catch (e) {}
+  try { sessionStorage.clear(); } catch (e) {}
+  location.replace(location.pathname);
 }
 
 function abrirTrocaSenha() {
@@ -761,7 +777,7 @@ function abrirAdmissao(bedId) {
   if (!editando) {
     const ce = CENSO && CENSO.leitos && CENSO.leitos[bedId];
     if (ce && ce.presente) {
-      src = { pac: ce.pac, adm: ce.adm, procedencia: ce.procedencia, hd: ce.hd, isolamento: ce.isolamento || 'Não', disp: { o2: ce.o2 } };
+      src = { pac: ce.pac, adm: ce.adm, procedencia: ce.procedencia, isolamento: ce.isolamento || 'Não', disp: { o2: ce.o2 } };
       admDoCenso = true;
       aviso.innerHTML = `📥 Dados trazidos do censo importado em <b>${fmtDH(CENSO.importadoEm)}</b>${ce.situacao ? ' (situação: ' + esc(ce.situacao) + ')' : ''}. Confira antes de admitir.`;
       aviso.style.display = '';
@@ -771,7 +787,6 @@ function abrirAdmissao(bedId) {
   sf('m-pac', src ? src.pac : '');
   sf('m-adm', src && src.adm ? src.adm : dataRef);
   sf('m-proc', src ? src.procedencia : '');
-  sf('m-hd', src ? src.hd : '');
   sf('m-alergia', src && src.alergia ? src.alergia : '');
   sf('m-isol', src && src.isolamento ? src.isolamento : 'Não');
   sf('m-o2', src && src.disp && src.disp.o2 ? src.disp.o2 : '');
@@ -783,7 +798,7 @@ function abrirAdmissao(bedId) {
 function novoDocLeito(bedId, dados, fonte) {
   return {
     ocupado: true, setor: BED[bedId].setorId,
-    pac: dados.pac, adm: dados.adm, procedencia: dados.procedencia || '', hd: dados.hd || '',
+    pac: dados.pac, adm: dados.adm, procedencia: dados.procedencia || '', hd: '',
     alergia: dados.alergia || '', isolamento: dados.isolamento || 'Não',
     disp: { o2: dados.o2 || '' },
     internacaoId: uid(), admEm: agoraISO(), admPor: usuarioEmail, fonte: fonte || 'manual',
@@ -804,11 +819,11 @@ async function salvarAdmissao() {
     const editando = !!(LEITOS[bedId] && LEITOS[bedId].ocupado);
     if (!editando && atual.ocupado) { toast('Este leito acabou de ser ocupado por outro usuário. O painel foi atualizado.', true); fecharModal('modal-adm'); carregarPainel(); return; }
     if (editando && atual.internacaoId && LEITOS[bedId].internacaoId !== atual.internacaoId) { toast('O paciente deste leito mudou em outro aparelho. O painel foi atualizado.', true); fecharModal('modal-adm'); carregarPainel(); return; }
-    const dados = { pac, adm, procedencia: gf('m-proc').trim().toUpperCase(), hd: gf('m-hd').trim().toUpperCase(),
+    const dados = { pac, adm, procedencia: gf('m-proc').trim().toUpperCase(), hd: '',
                     alergia: gf('m-alergia'), isolamento: gf('m-isol') || 'Não', o2: gf('m-o2') };
     let doc;
     if (editando) {
-      doc = { ...atual, pac: dados.pac, adm: dados.adm, procedencia: dados.procedencia, hd: dados.hd,
+      doc = { ...atual, pac: dados.pac, adm: dados.adm, procedencia: dados.procedencia, hd: '',
               alergia: dados.alergia, isolamento: dados.isolamento,
               disp: { ...(atual.disp || {}), o2: dados.o2 || (atual.disp || {}).o2 || '' },
               editadoEm: agoraISO(), editadoPor: usuarioEmail };
@@ -1233,7 +1248,7 @@ function renderIdentVisita() {
     <div><span class="ident-l">Paciente</span><span class="ident-v">${esc(l.pac)}</span></div>
     <div><span class="ident-l">Admissão</span><span class="ident-v">${fmtD(l.adm)}${di ? ' · DI ' + di : ''}</span></div>
     <div><span class="ident-l">Procedência</span><span class="ident-v">${esc(l.procedencia) || '–'}</span></div>
-    <div><span class="ident-l">HD</span><span class="ident-v">${esc(l.hd) || '–'}</span></div>`;
+`;
 }
 
 // Contexto dos itens NSP: alergia (marcada na visita) e isolamento (vem da ronda CCIH)
@@ -1520,7 +1535,7 @@ function _baseDoc(l, b, ex) {
   if (ex === undefined) ex = visitaExistente;
   return {
     data: visitaData, bedId: visitaBedId, setor: b.setorId, grupo: b.grupo, leito: b.longo,
-    internacaoId: l.internacaoId, pac: l.pac, adm: l.adm, procedencia: l.procedencia || '', hd: l.hd || '',
+    internacaoId: l.internacaoId, pac: l.pac, adm: l.adm, procedencia: l.procedencia || '', hd: '',
     enfermeiro: gf('v-enf').trim().toUpperCase(),
     notif: { itens: JSON.parse(JSON.stringify(NOTIFS)) },
     obs: gf('v-obs').trim(),
@@ -1619,7 +1634,7 @@ async function _gravarDocs(docs, novoLeito, nome) {
 function _colsIdent(v) {
   return {
     id: v.id, data: fmtD(v.data), setor: SETOR[v.setor] ? SETOR[v.setor].nome : v.setor, leito: v.leito, paciente: v.pac,
-    admissao: fmtD(v.adm), di: diasDesde(v.adm, v.data) || '', procedencia: v.procedencia, hd: v.hd, enfermeiro_plantao: v.enfermeiro
+    admissao: fmtD(v.adm), di: diasDesde(v.adm, v.data) || '', procedencia: v.procedencia, hd: '', enfermeiro_plantao: v.enfermeiro
   };
 }
 function _colsNotif(v) {
@@ -2281,6 +2296,7 @@ async function marcarNotifsLancadas() {
 // USUÁRIOS (admin)
 // ════════════════════════════════════════════════════════════════════════════
 async function abrirUsuarios() {
+  sf('u-senha', senhaAleatoria()); const sc = document.getElementById('u-senha-criada'); if (sc) sc.innerHTML = '';
   if (!_isAdmin() || modoLocal) { toast('Acesso restrito ao administrador.', true); return; }
   mostrarTela('t-usuarios');
   await renderUsuarios();
@@ -2323,6 +2339,13 @@ async function aoClicarUsuario(ev) {
   } catch (e) { toast('Erro: ' + msgErro(e), true); }
 }
 
+// Senha provisória aleatória (nada fixo no código, que é público)
+function senhaAleatoria() {
+  const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const n = new Uint32Array(10); crypto.getRandomValues(n);
+  return Array.from(n, x => letras[x % letras.length]).join('');
+}
+
 async function adicionarUsuario() {
   if (!navigator.onLine) { document.getElementById('u-err').textContent = 'Cadastrar usuário precisa de internet.'; return; }
   const nome = gf('u-nome').trim().toUpperCase(), email = gf('u-email').trim().toLowerCase();
@@ -2331,7 +2354,7 @@ async function adicionarUsuario() {
   errEl.textContent = '';
   if (!nome || !email) { errEl.textContent = 'Preencha nome e e-mail.'; return; }
   if (!/^\S+@\S+\.\S+$/.test(email)) { errEl.textContent = 'E-mail inválido.'; return; }
-  if (senha.length < 6) { errEl.textContent = 'A senha provisória precisa de ao menos 6 caracteres.'; return; }
+  if (senha.length < 8) { errEl.textContent = 'A senha provisória precisa de ao menos 8 caracteres (use ↻ para gerar uma).'; return; }
   btn.disabled = true; btn.textContent = 'Criando...';
   try {
     // Cria a conta numa instância secundária do Firebase, para não deslogar o admin.
@@ -2346,7 +2369,9 @@ async function adicionarUsuario() {
     await Store.set('usuarios_nsp', email, { nome, funcao, role, ativo: true, senhaTrocada: jaExistia, criadoEm: agoraISO(), criadoPor: usuarioEmail });
     toast(jaExistia ? '✓ Acesso reativado (o login já existia: a pessoa usa a senha que já tinha)' : '✓ Usuário criado. No 1º acesso a pessoa define a senha.');
     ['u-nome', 'u-email'].forEach(id => sf(id, ''));
-    sf('u-senha', 'hospesc123');
+    document.getElementById('u-senha-criada').innerHTML = jaExistia ? '' :
+      `Senha provisória de <b>${esc(nome)}</b>: <b style="font-family:monospace;font-size:1.05em">${esc(senha)}</b> – anote e entregue só a essa pessoa. Ela troca no 1º acesso.`;
+    sf('u-senha', senhaAleatoria());
     renderUsuarios();
   } catch (e) {
     errEl.textContent = e.code === 'auth/weak-password' ? 'Senha provisória fraca.' : msgErro(e);

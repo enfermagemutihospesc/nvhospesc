@@ -36,7 +36,7 @@ Se mudar a lista de administradores, mude nos dois lugares: `ADMIN_EMAILS` no `c
 
 ## 3. Primeiro acesso e equipe
 
-Entre com o administrador criado no passo 1.3; o perfil dele é criado sozinho. Depois cadastre a equipe em **👥 Usuários**: a pessoa recebe uma senha provisória (padrão `hospesc123`) e cria a própria senha no primeiro acesso.
+Entre com o administrador criado no passo 1.3; o perfil dele é criado sozinho. Depois cadastre a equipe em **👥 Usuários**: o app gera uma senha provisória aleatória (mostrada uma vez só na tela) e a pessoa cria a própria senha no primeiro acesso.
 
 ## 4. Apps Script (quando definir as planilhas de destino)
 
@@ -78,13 +78,13 @@ O script baixa `config.js` e `censo-core.js` do próprio app: a regra é **a mes
 | Prefixo do documento | Conteúdo |
 |---|---|
 | `usuario__<e-mail>` | Perfil (nome, função, admin, ativo) |
-| `leito__<leito>` | Paciente atual: nome, admissão, procedência, HD, alergia, isolamento, dispositivos |
+| `leito__<leito>` | Paciente atual: nome, admissão, procedência, alergia, isolamento, dispositivos |
 | `visita__<data>_<internação>` | Busca ativa NSP (uma por paciente por semana) |
 | `ronda__<data>_<internação>` | Ronda CCIH (uma por paciente por dia) |
 | `pdia__<data>` | Pacientes-dia oficial: censo do NIR às 17h (total e por setor) |
 | `ocup__<data>` | Pacientes vistos no painel no dia (estimativa de pacientes-dia nos dias sem `pdia__`) |
 | `mov__<data>_<id>` | Histórico de admissões, saídas, transferências e bloqueios (não pode ser apagado) |
-| `config__censo` | Último censo importado (só nome, admissão, procedência, HD, O₂ e isolamento) |
+| `config__censo` | Último censo importado (só nome, admissão, procedência, O₂ e isolamento) |
 | `hm__<data>_<sessão>` | Sessão de observação de higiene das mãos (setor, turno, observador, categorias e oportunidades; sem nome de profissional) |
 
 Idade, sexo, data de nascimento, CNS, CPF e evolução clínica **não são guardados**.
@@ -152,3 +152,12 @@ Ao publicar uma versão nova do app, troque `VERSAO` no `sw.js` para os aparelho
 ## Modo local (treinamento)
 
 Abra `index.html?local=1`: os dados ficam só no navegador do aparelho, sem login e sem nuvem. Serve para treinar a equipe.
+
+## Segurança e LGPD
+
+- **Sem senha padrão no código.** Cada cadastro recebe uma senha provisória aleatória.
+- **Sair apaga o aparelho.** Ao tocar em Sair, o app envia o que falta e apaga do celular a cópia offline (pacientes, visitas, fila de envio).
+- **Hipótese diagnóstica (HD) não é guardada.** Para apagar a HD já gravada, rode `limparHDAgora` uma vez no Apps Script.
+- **Anonimização automática.** Depois de `MESES_IDENTIFICADO` meses (padrão 12), o nome do paciente vira iniciais + código (ex.: MDS-3F9A) no app e nas planilhas; os indicadores não mudam. Para ligar, rode `instalarGatilhoLGPD` uma vez (todo dia às 03h).
+- **Apps Script só aceita quem tem perfil ativo no app**, não basta ter conta no Firebase.
+- **Chaves de API restritas:** a chave do app (config.js) só vale no site do GitHub Pages; o Apps Script usa uma chave própria (`FIREBASE_API_KEY` no Code.gs).

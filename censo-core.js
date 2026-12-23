@@ -109,7 +109,7 @@ var CensoCore = (function () {
         pac: pac, isolamento: isolamento,
         adm: presente ? dataDoCenso(cAdm >= 0 ? r[cAdm] : '') : '',
         procedencia: presente ? txt(r, cOrig).toUpperCase() : '',
-        hd: presente ? txt(r, cDiag).toUpperCase() : '',
+        hd: '',   // hipótese diagnóstica NÃO é guardada (LGPD: dado sensível sem uso nos indicadores)
         o2: presente ? o2DoCenso(txt(r, cO2)) : '', o2Censo: presente ? txt(r, cO2) : ''
       };
     }

@@ -19,7 +19,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 
-<link rel="stylesheet" href="styles.css?v=20261214a">
+<link rel="stylesheet" href="styles.css?v=20261222a">
 </head>
 <body>
 <div id="barra-offline" class="barra-offline" style="display:none;">📴 Sem internet – pode continuar; tudo é salvo no aparelho e enviado quando a conexão voltar.</div>
@@ -434,7 +434,8 @@
         </div>
         <div class="dc">
           <div class="fl"><label for="u-role">Perfil</label><select id="u-role"><option value="membro">Membro</option><option value="admin">Administrador</option></select></div>
-          <div class="fl"><label for="u-senha">Senha provisória</label><input type="text" id="u-senha" value="hospesc123"></div>
+          <div class="fl"><label for="u-senha">Senha provisória</label><input type="text" id="u-senha" autocomplete="off" spellcheck="false"><button type="button" class="btn btn-sec btn-sm" onclick="sf('u-senha', senhaAleatoria())" title="Gerar outra">↻</button></div>
+          <div class="hint" id="u-senha-criada"></div>
         </div>
         <p class="hint">No primeiro acesso a pessoa entra com a senha provisória e é obrigada a criar a própria senha.</p>
         <div><button class="btn btn-pri" id="btn-add-user" onclick="adicionarUsuario()">+ Criar acesso</button></div>
@@ -460,7 +461,6 @@
         <div class="fl"><label for="m-proc">Procedência</label><input type="text" id="m-proc" class="uc-live" list="dl-procedencias" placeholder="Ex: PS - HOSPESC"></div>
       </div>
       <datalist id="dl-procedencias"></datalist>
-      <div class="fl"><label for="m-hd">HD</label><input type="text" id="m-hd" class="uc-live" placeholder="Hipótese diagnóstica (como no modelo da busca ativa)"></div>
       <div class="dc">
         <div class="fl"><label for="m-alergia">Alergia</label><select id="m-alergia"><option value="">Não informado</option><option>Sim</option><option>Não</option></select></div>
         <div class="fl"><label for="m-isol">Isolamento</label><select id="m-isol"><option>Não</option><option>Vigilância</option><option>Contato</option><option>Respiratório</option></select></div>
@@ -554,9 +554,9 @@
 <div class="toast" id="toast"></div>
 <div class="loading-overlay" id="loading-overlay"><div class="spinner"></div><div class="loading-msg" id="loading-msg">Carregando...</div></div>
 
-<script defer src="config.js?v=20261214a"></script>
-<script defer src="censo-core.js?v=20261214a"></script>
-<script defer src="app.js?v=20261214a"></script>
-<script defer src="hm.js?v=20261214a"></script>
+<script defer src="config.js?v=20261222a"></script>
+<script defer src="censo-core.js?v=20261222a"></script>
+<script defer src="app.js?v=20261222a"></script>
+<script defer src="hm.js?v=20261222a"></script>
 </body>
 </html>
